@@ -1,0 +1,59 @@
+# Applies to the whole repo. tournament-flask/.gitignore adds app-specific rules.
+
+# Secrets and local config (keep the .example templates)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.streamlit/secrets.toml
+secrets.toml
+credentials*.json
+service-account*.json
+
+# Databases and backups (hold registrations: names, emails, phones, payment QRs)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.gz
+instance/
+
+# Data exports (registration CSVs contain contact details)
+exports/
+*.csv
+!tests/**/*.csv
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Front-end build output
+node_modules/
+
+# Logs
+*.log
+logs/
+
+# Obsidian per-device state
+eventmanager_md_vault/.obsidian/workspace*.json
+eventmanager_md_vault/.trash/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
