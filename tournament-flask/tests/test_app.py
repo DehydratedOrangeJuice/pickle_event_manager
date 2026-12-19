@@ -378,3 +378,38 @@ def test_admin_action_keeps_the_open_tabs(client, db, event):
     r = post(client, f"/admin/reg/{db.get_by_ref(ref)['id']}",
              {"action": "confirmed", "event_id": ev_id, "div_filter": dbl, "status_filter": "pending"})
     assert f"div={dbl}" in r.headers["Location"] and "status=pending" in r.headers["Location"]
+
+
+def test_admin_adds_a_team(client, db, event):
+    ev_id, dbl, sgl = event
+    db.set_event(ev_id, is_open=0)  # organizer can add while registration is closed
+    login(client)
+    r = post(client, f"/admin/e/{ev_id}/registrations",
+             {"division_id": dbl, "p1_name": "Walk In", "p2_name": "Partner", "contact_email": "w@example.com",
+              "contact_phone": "0917 000 0009", "note": "Paid cash", "paid": "1"})
+    assert f"div={dbl}" in r.headers["Location"]
+    reg = db.list_registrations(ev_id)[0]
+    assert (reg["status"], reg["p2_name"], reg["admin_note"]) == ("confirmed", "Partner", "Paid cash")
+    post(client, f"/admin/e/{ev_id}/registrations",
+         {"division_id": sgl, "p1_name": "Solo", "p2_name": "ignored", "contact_email": "s@example.com",
+          "contact_phone": "0917 000 0008"})
+    solo = [x for x in db.list_registrations(ev_id) if x["p1_name"] == "Solo"][0]
+    assert solo["status"] == "pending" and solo["p2_name"] is None
+    # doubles still needs a partner, and a division from another event is refused
+    post(client, f"/admin/e/{ev_id}/registrations",
+         {"division_id": dbl, "p1_name": "Alone", "contact_email": "a@example.com", "contact_phone": "1"})
+    other = db.add_event("Other", "", "", 24, "x", "Org", "1", "bank_transfer")
+    other_div = db.add_division(other, "D", "singles", 4, 0)
+    post(client, f"/admin/e/{ev_id}/registrations",
+         {"division_id": other_div, "p1_name": "X", "contact_email": "x@example.com", "contact_phone": "2"})
+    assert len(db.list_registrations(ev_id)) == 2 and not db.list_registrations(other)
+
+
+def test_admin_add_team_respects_the_cap(client, db, event):
+    ev_id, _, sgl = event
+    db.set_division(sgl, cap=1)
+    login(client)
+    for name in ("One", "Two"):
+        post(client, f"/admin/e/{ev_id}/registrations",
+             {"division_id": sgl, "p1_name": name, "contact_email": f"{name}@example.com", "contact_phone": name})
+    assert [r["p1_name"] for r in db.list_registrations(ev_id)] == ["One"]

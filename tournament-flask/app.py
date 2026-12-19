@@ -405,9 +405,10 @@ def _register_admin_routes(app):
         if err:
             flash(err, "error")
         else:
-            db.add_division(event_id, vals["name"], vals["format"], vals["cap"], vals["fee"])
+            new_id = db.add_division(event_id, vals["name"], vals["format"], vals["cap"], vals["fee"])
             flash(f"Division {vals['name']} added.", "ok")
-        return redirect(url_for("admin_event", event_id=event_id) + "#divisions")
+            return redirect(url_for("admin_event", event_id=event_id, div=new_id) + "#registrations")
+        return redirect(url_for("admin_event", event_id=event_id) + "#registrations")
 
     @app.post("/admin/d/<int:div_id>")
     @admin_required
@@ -421,7 +422,31 @@ def _register_admin_routes(app):
         else:
             db.set_division(div_id, **vals)
             flash(f"Division {vals['name']} saved.", "ok")
-        return redirect(url_for("admin_event", event_id=dv["event_id"]) + "#divisions")
+        return redirect(url_for("admin_event", event_id=dv["event_id"], div=div_id) + "#registrations")
+
+    @app.post("/admin/e/<int:event_id>/registrations")
+    @admin_required
+    def admin_add_registration(event_id):
+        """The organizer adds a team themselves (walk-ins, people who message the organizer)."""
+        _event_or_404(event_id)
+        f = request.form
+        div_id = _int(f.get("division_id"), 0)
+        dv = db.get_division(div_id)
+        if not dv or dv["event_id"] != event_id:
+            flash("Pick a division for this team.", "error")
+            return redirect(url_for("admin_event", event_id=event_id) + "#registrations")
+        paid = bool(f.get("paid"))
+        ref, err = db.register(
+            event_id, div_id, _clean(f.get("p1_name")),
+            _clean(f.get("contact_email")), _clean(f.get("contact_phone"), 50),
+            _clean(f.get("p2_name")) if dv["format"] == "doubles" else None,
+            by_admin=True, paid=paid, note=_clean(f.get("note"), 500) or None)
+        if err:
+            flash(err, "error")
+        else:
+            flash(f"Team added to {dv['name']} as {'confirmed' if paid else 'pending'}. "
+                  f"Reference code {ref}.", "ok")
+        return redirect(url_for("admin_event", event_id=event_id, div=div_id) + "#registrations")
 
     @app.post("/admin/reg/<int:reg_id>")
     @admin_required

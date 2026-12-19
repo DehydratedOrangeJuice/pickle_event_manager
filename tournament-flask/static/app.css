@@ -45,3 +45,7 @@ details > summary::-webkit-details-marker { display: none; }
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
   [data-swap-root], body { transition: none; }
 }
+
+/* Fold-away panels on the admin event page: shown by a #link (CSS :target works
+   without JavaScript; app.js adds .open instead so the page doesn't jump). */
+[data-panel]:not(:target):not(.open) { display: none; }

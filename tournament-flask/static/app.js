@@ -7,6 +7,28 @@ document.addEventListener('click', function (e) {
   try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (err) {}
 });
 
+// Fold-away panels: a link to "#id" of a [data-panel] opens it, [data-close] closes its panel.
+document.addEventListener('click', function (e) {
+  var a = e.target.closest('a[href^="#"]');
+  if (!a) return;
+  if (a.hasAttribute('data-close')) {
+    var open = a.closest('[data-panel]');
+    if (open) { e.preventDefault(); open.classList.remove('open'); }
+    return;
+  }
+  var el = document.getElementById(a.getAttribute('href').slice(1));
+  if (!el || !el.hasAttribute('data-panel')) return;
+  e.preventDefault();
+  var show = !el.classList.contains('open');
+  el.classList.toggle('open', show);
+  if (show) {
+    var r = el.getBoundingClientRect();
+    if (r.top < 0 || r.top > window.innerHeight - 80) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    var first = el.querySelector('input:not([type=hidden]), select, textarea');
+    if (first) first.focus({ preventScroll: true });
+  }
+});
+
 // In-place updates for pages marked data-swap-root: tab links (a[data-swap]) and
 // forms load the next page in the background and swap only the page content,
 // so the page doesn't flash or jump back to the top.

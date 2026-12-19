@@ -4,7 +4,7 @@
 {% block title %}{{ dv.name }} bracket · Admin · Pikol Bacolod Events{% endblock %}
 {% block width %}{{ 'max-w-6xl' if b else 'max-w-3xl' }}{% endblock %}
 {% block content %}
-<a href="{{ url_for('admin_event', event_id=ev.id) }}#divisions" class="text-sm text-court-700 hover:underline">&larr; {{ ev.name }}</a>
+<a href="{{ url_for('admin_event', event_id=ev.id, div=dv.id) }}#registrations" class="text-sm text-court-700 hover:underline">&larr; {{ ev.name }}</a>
 <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
   <div>
     <h1 class="text-2xl font-extrabold tracking-tight">{{ dv.name }} bracket</h1>
