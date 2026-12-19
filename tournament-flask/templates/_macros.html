@@ -9,10 +9,12 @@
 {%- endmacro %}
 {% macro csrf() -%}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{%- endmacro %}
 {% macro input_cls() -%}mt-1 block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2.5 text-base shadow-sm focus:border-court-600 focus:outline-none focus:ring-2 focus:ring-court-600/30{%- endmacro %}
-{% macro btn_cls(kind='primary') -%}
-  {%- if kind == 'primary' -%}inline-flex items-center justify-center rounded-lg bg-court-700 px-4 py-2.5 text-sm font-semibold text-paper shadow-sm hover:bg-court-800 focus:outline-none focus:ring-2 focus:ring-court-600/40
-  {%- elif kind == 'danger' -%}inline-flex items-center justify-center rounded-lg bg-surface px-3 py-2 text-sm font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-50
-  {%- else -%}inline-flex items-center justify-center rounded-lg bg-surface px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50{%- endif -%}
+{% macro btn_cls(kind='primary', size='md') -%}
+  {#- size 'sm': compact on phones, normal from the sm breakpoint up -#}
+  {%- set pad = 'px-2.5 py-1.5 text-xs sm:px-3 sm:py-2 sm:text-sm' if size == 'sm' else ('px-4 py-2.5 text-sm' if kind == 'primary' else 'px-3 py-2 text-sm') -%}
+  {%- if kind == 'primary' -%}inline-flex items-center justify-center rounded-lg bg-court-700 {{ pad }} font-semibold text-paper shadow-sm hover:bg-court-800 focus:outline-none focus:ring-2 focus:ring-court-600/40
+  {%- elif kind == 'danger' -%}inline-flex items-center justify-center rounded-lg bg-surface {{ pad }} font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-50
+  {%- else -%}inline-flex items-center justify-center rounded-lg bg-surface {{ pad }} font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50{%- endif -%}
 {%- endmacro %}
 {# Card surfaces. Change these to restyle every card at once. #}
 {% macro card_cls() -%}rounded-2xl bg-surface p-5 shadow-sm ring-1 ring-slate-200{%- endmacro %}
