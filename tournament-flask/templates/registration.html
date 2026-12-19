@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import badge, card_cls, back_cls with context %}
+{% from "_contacts.html" import contact_buttons %}
 {% block title %}{{ r.ref }} · Pikol Bacolod Events{% endblock %}
 {% block content %}
 {% if just_registered %}
@@ -49,7 +50,7 @@
   <p class="mt-4 rounded-2xl bg-slate-100 p-5 ring-1 ring-slate-200">This entry was cancelled.</p>
 {% endif %}
 {% if ev.organizer %}
-<p class="mt-4 text-sm text-slate-700">Questions? Contact <strong>{{ ev.organizer }}</strong>{% if ev.organizer_contact %} at {{ ev.organizer_contact }}{% endif %}.</p>
+<div class="mt-4 text-sm text-slate-700"><p>Questions? Contact <strong>{{ ev.organizer }}</strong>{{ ':' if ev.organizer_contact else '.' }}</p>{% if ev.organizer_contact %}<div class="mt-2">{{ contact_buttons(ev.organizer_contact) }}</div>{% endif %}</div>
 {% endif %}
 <p class="mt-4"><a href="{{ url_for('home') }}" class="{{ back_cls() }}"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>All events</span></a></p>
 <p class="mt-2 text-sm text-slate-600">Bookmark this page, or check later at <a class="text-court-700 underline" href="{{ url_for('status') }}">Check my status</a>.</p>

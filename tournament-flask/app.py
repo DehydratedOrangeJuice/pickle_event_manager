@@ -15,6 +15,7 @@ from flask import (Flask, Response, abort, flash, redirect, render_template, req
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import brackets as bk
+import contacts
 import db
 import security as sec
 
@@ -125,6 +126,14 @@ def _register_helpers(app):
         if not dt:
             return ""
         return dt.replace(tzinfo=timezone.utc).astimezone(MANILA).strftime(fmt)
+
+    @app.template_filter("contacts")
+    def _contacts(text):
+        return contacts.parse(text)
+
+    @app.template_filter("contact_lines")
+    def _contact_lines(text):
+        return contacts.split(text)
 
     @app.template_filter("date_block")
     def _date_block(text):
@@ -356,14 +365,22 @@ def _register_admin_routes(app):
     @admin_required
     def admin_create_event():
         vals, err = _event_form(request.form)
+        qr = None
+        if not err and vals["payment_mode"] == "bank_transfer" and _has_upload():
+            qr = _read_image_upload()
+            if qr is None:
+                err = "fix the QR image"  # _read_image_upload already flashed the reason
         if err:
-            flash(err, "error")
+            if err != "fix the QR image":
+                flash(err, "error")
             return _admin_home_page(request.form), 400
         event_id = db.add_event(vals["name"], vals["event_date"], vals["venue"], vals["hold_hours"],
                                 vals["payment_note"], vals["organizer"], vals["organizer_contact"],
                                 vals["payment_mode"])
-        flash("Event created. Add its divisions below." +
-              (" Upload the payment QR too." if vals["payment_mode"] == "bank_transfer" else ""), "ok")
+        if qr:
+            db.save_event_qr(event_id, qr)
+        flash("Event created. Add its divisions with + Division." +
+              (" Add the payment QR under Settings." if vals["payment_mode"] == "bank_transfer" and not qr else ""), "ok")
         return redirect(url_for("admin_event", event_id=event_id))
 
     @app.get("/admin/e/<int:event_id>")
@@ -590,7 +607,8 @@ def _event_form(f):
         "venue": _clean(f.get("venue")),
         "hold_hours": _int(f.get("hold_hours"), db.DEFAULT_HOLD_HOURS, 1, 720),
         "organizer": _clean(f.get("organizer")),
-        "organizer_contact": _clean(f.get("organizer_contact")),
+        "organizer_contact": contacts.join(f.getlist("organizer_contact")) if hasattr(f, "getlist")
+                             else contacts.join([f.get("organizer_contact", "")]),
         "payment_mode": f.get("payment_mode", ""),
         "payment_note": _clean(f.get("payment_note"), 500) or None,
     }
@@ -617,6 +635,11 @@ def _division_form(f, with_format):
         return None, "Division needs a name, " + ("a format, " if with_format else "") + \
             "a cap of 1 or more and a fee (0 is fine)."
     return vals, None
+
+
+def _has_upload():
+    f = request.files.get("qr")
+    return bool(f and f.filename)
 
 
 def _read_image_upload():

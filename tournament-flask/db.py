@@ -30,7 +30,7 @@ events = Table("events", meta,
     Column("hold_hours", Integer, default=DEFAULT_HOLD_HOURS),   # how long a pending registration holds its slot
     Column("is_open", Integer, default=1),
     Column("organizer", String(200)),           # person or club running the event
-    Column("organizer_contact", String(200)),   # how teams reach them: phone, email or page link
+    Column("organizer_contact", Text),  # how teams reach them: one per line (phone, email, social page, link)
     Column("payment_mode", String(20), default="bank_transfer"),  # one of PAYMENT_MODES
     Column("payment_note", Text))  # bank: account name/number; in person: where and when to pay
 divisions = Table("divisions", meta,

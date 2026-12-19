@@ -36,7 +36,7 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 - Confirming, extending or reviving an `expired`/`rejected`/`cancelled` entry must re-check the cap.
 - Divisions are `singles` (one player) or `doubles` (two players). Mostly doubles.
 - Each registration has ONE team contact: `contact_email` and `contact_phone` (separate, both required). Other players give names only.
-- Each event has an `organizer` and `organizer_contact` (both required in admin) and a `payment_mode`: `bank_transfer` or `in_person`.
+- Each event has an `organizer` and at least one organizer contact (`organizer_contact`, one per line, up to 6: phone, email, social page or link; both required in admin) and a `payment_mode`: `bank_transfer` or `in_person`.
 - Bank-transfer events need payment details text (account name/number) and can have their own QR. In-person events have no QR; switching to in person deletes it. There is NO site-wide QR (removed 2026-12-19: events can be run by different organizers).
 - After registering, show: reference code, fee, hold deadline, how to pay (QR + details, or in person), the organizer contact, and a link to the status page.
 - The public status page shows player names and status only. NEVER show email or phone publicly.
@@ -54,6 +54,7 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 
 ## App layout
 - `app.py`: app factory, public routes (`/`, `/e/<id>`, `/e/<id>/register/<div>`, `/e/<id>/bracket/<div>`, `/r/<ref>`, `/status`, `/qr/<id>`, `/privacy`), admin routes under `/admin` (bracket: `/admin/d/<div>/bracket`), `seed-demo` CLI command.
+- `contacts.py`: splits/joins the organizer contact lines and turns them into buttons (phone → tel:, email → mailto:, Facebook/Instagram/Messenger/TikTok/WhatsApp/Viber/X/YouTube links get the platform's look via `templates/_contacts.html`; only http(s) links become links). The new-event form also takes an optional payment QR.
 - `brackets.py`: bracket shapes, seeding, byes, match numbers and round names (pure Python, unit-tested).
 - `security.py`: CSRF token, in-memory rate limits (register 10/10 min per IP, login 5 wrong per 15 min), image checks, CSV escaping. Limits are per process.
 - Admin event page (`/admin/e/<id>?div=<division id>&status=<status>`): header with a Settings button (event details + QR fold out), at-a-glance tiles, then division tabs (All, one per division, + Division). "All" lists each division on one line; a division tab shows that division's fill, Edit and Bracket. Status tabs and "+ Add team" sit under them. Fold-away panels use `data-panel` (CSS `:target` without JS, `.open` class with JS). Pending entries are highlighted amber on tiles, tabs and cards.

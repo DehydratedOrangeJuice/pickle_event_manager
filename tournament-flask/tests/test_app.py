@@ -438,3 +438,35 @@ def test_event_cards_show_a_big_date():
     assert date_block("Feb 27 2027, 8 AM")["big"] == "27"
     assert date_block("Every Thursday, 7 PM") == {"top": "EVERY", "big": "THU", "bottom": "weekly"}
     assert date_block("Sometime in March") is None and date_block(None) is None
+
+
+def test_organizer_contacts_become_buttons():
+    import contacts
+    got = contacts.parse("0917 123 4567\nmia@example.com\nfacebook.com/pikolclub\n"
+                         "https://www.instagram.com/pikol.bcd/\nm.me/pikolclub\nwa.me/639171234567\n"
+                         "javascript:alert(1)\nAsk at the front desk")
+    assert [c["kind"] for c in got] == ["phone", "email", "facebook", "instagram", "messenger",
+                                        "whatsapp", "text", "text"]
+    assert got[0]["href"] == "tel:09171234567" and got[2]["href"] == "https://facebook.com/pikolclub"
+    assert got[3]["text"] == "pikol.bcd"
+    assert all(c["href"] is None for c in got[6:])  # never a javascript: link
+    assert contacts.join(["0917 1", " ", "a@example.com", "0917 1"]) == "0917 1\na@example.com"
+
+
+def test_admin_event_with_several_contacts_and_a_qr(client, db):
+    import io
+    login(client)
+    form = event_form()
+    form["organizer_contact"] = ["0918 555 1234", "facebook.com/pikolclub", ""]
+    form["qr"] = (io.BytesIO(PNG), "qr.png")
+    r = post(client, "/admin/events", form, content_type="multipart/form-data")
+    ev_id = int(r.headers["Location"].rsplit("/", 1)[1])
+    assert db.get_event(ev_id)["organizer_contact"] == "0918 555 1234\nfacebook.com/pikolclub"
+    assert db.has_event_qr(ev_id)
+    page = client.get(f"/e/{ev_id}").get_data(as_text=True)
+    assert 'href="https://facebook.com/pikolclub"' in page and 'href="tel:09185551234"' in page
+    # a bad QR file stops the event from being created
+    bad = event_form(name="Bad QR")
+    bad["qr"] = (io.BytesIO(b"not an image"), "qr.png")
+    r = post(client, "/admin/events", bad, content_type="multipart/form-data")
+    assert r.status_code == 400 and all(e["name"] != "Bad QR" for e in db.list_events())

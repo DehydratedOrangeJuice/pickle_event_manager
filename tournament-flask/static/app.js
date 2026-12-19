@@ -24,6 +24,26 @@ document.addEventListener('click', function (e) {
   });
 })();
 
+// "+ Add another contact" on the event form: one more contact box (up to 6).
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest('[data-add-contact]');
+  if (!btn) return;
+  var list = btn.closest('[data-contacts]').querySelector('[data-contact-list]');
+  var boxes = list.querySelectorAll('input');
+  if (boxes.length >= 6) { btn.hidden = true; return; }
+  var box = boxes[boxes.length - 1].cloneNode(false);
+  box.value = ''; box.required = false;
+  list.appendChild(box); box.focus();
+  if (boxes.length + 1 >= 6) btn.hidden = true;
+});
+
+// Payment mode on the new-event form: the QR upload only applies to bank transfer.
+document.addEventListener('change', function (e) {
+  if (e.target.name !== 'payment_mode') return;
+  var form = e.target.form, qr = form && form.querySelector('[data-qr-field]');
+  if (qr) qr.hidden = e.target.value !== 'bank_transfer';
+});
+
 // Fold-away panels: a link to "#id" of a [data-panel] opens it, [data-close] closes its panel.
 document.addEventListener('click', function (e) {
   var a = e.target.closest('a[href^="#"]');
