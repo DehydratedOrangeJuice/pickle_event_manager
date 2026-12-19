@@ -7,7 +7,7 @@ import csv
 import io
 import secrets
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 from functools import wraps
 
 import click
@@ -18,7 +18,10 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 import brackets as bk
 import contacts
 import db
+import forms
 import security as sec
+from dates import date_block
+from forms import clean as _clean, to_int as _int
 
 try:  # .env is optional; python-dotenv is in requirements.txt
     from dotenv import load_dotenv
@@ -162,61 +165,12 @@ def _division_or_404(div_id):
     return _event_or_404(dv["event_id"]), dv
 
 
-def _bracket_sections(b):
-    """Group a bracket's matches for the page: [(section title, [(round name, [match])])]."""
-    titles = {"W": "Winners bracket", "L": "Losers bracket", "F": "Finals"}
-    if b["format"] == "single_elim":
-        titles["W"] = None
-    out = []
-    for side in ("W", "L", "F"):
-        rounds = {}
-        for m in b["matches"]:
-            if m["side"] == side:
-                rounds.setdefault(m["round"], []).append(m)
-        if rounds:
-            out.append((titles[side], [(bk.round_name(b["format"], side, r, b["size"]),
-                                        sorted(ms, key=lambda m: m["pos"]))
-                                       for r, ms in sorted(rounds.items())]))
-    return out
-
-
-def _int(value, default=None, lo=None, hi=None):
-    try:
-        n = int(str(value).strip())
-    except (TypeError, ValueError):
-        return default
-    if lo is not None and n < lo:
-        return default
-    if hi is not None and n > hi:
-        return default
-    return n
-
-
-def _clean(value, limit=200):
-    return (value or "").strip()[:limit]
-
-
-_DATE_FORMATS = ("%b %d, %Y", "%b %d %Y", "%B %d, %Y", "%B %d %Y", "%Y-%m-%d", "%m/%d/%Y", "%d %b %Y", "%d %B %Y")
-_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-
-
-def date_block(text):
-    """Split an event's free-text date into the big calendar block on event cards.
-    Returns {top, big, bottom} (e.g. JAN / 25 / Sat), or None when the text isn't a date."""
-    text = (text or "").strip()
-    head = text.split("·")[0].strip()
-    for n in range(len(head), 5, -1):  # allow a trailing time: "Jan 25, 2027, 8 AM"
-        part = head[:n].strip(" ,")
-        for fmt in _DATE_FORMATS:
-            try:
-                d = datetime.strptime(part, fmt)
-            except ValueError:
-                continue
-            return {"top": d.strftime("%b").upper(), "big": str(d.day), "bottom": d.strftime("%a")}
-    words = text.lower().replace(",", " ").split()
-    if len(words) >= 2 and words[0] == "every" and words[1].rstrip("s") in _WEEKDAYS:
-        return {"top": "EVERY", "big": words[1][:3].upper(), "bottom": "weekly"}
-    return None
+def _register_team(ev, dv, f, **kw):
+    """Register a team from a form (public sign-up or organizer add). Returns (ref, error)."""
+    return db.register(
+        ev["id"], dv["id"], _clean(f.get("p1_name")),
+        _clean(f.get("contact_email")), _clean(f.get("contact_phone"), 50),
+        _clean(f.get("p2_name")) if dv["format"] == "doubles" else None, **kw)
 
 
 # ------------------------------------------------------------------ public
@@ -237,7 +191,7 @@ def _register_public_routes(app):
         b = db.get_bracket(div_id)
         if not b:
             abort(404, "This division has no bracket yet.")
-        return render_template("bracket.html", ev=ev, dv=dv, b=b, sections=_bracket_sections(b))
+        return render_template("bracket.html", ev=ev, dv=dv, b=b, sections=bk.sections(b))
 
     @app.route("/e/<int:event_id>/register/<int:div_id>", methods=["GET", "POST"])
     def register(event_id, div_id):
@@ -253,10 +207,7 @@ def _register_public_routes(app):
                 flash("Please agree to the privacy notice so we can keep your contact details.", "error")
             else:
                 register_limiter.hit(ip)
-                ref, err = db.register(
-                    ev["id"], dv["id"], _clean(form.get("p1_name")),
-                    _clean(form.get("contact_email")), _clean(form.get("contact_phone"), 50),
-                    _clean(form.get("p2_name")) if dv["format"] == "doubles" else None)
+                ref, err = _register_team(ev, dv, form)
                 if ref:
                     session["new_ref"] = ref
                     return redirect(url_for("registration", ref=ref))
@@ -343,15 +294,14 @@ def _register_admin_routes(app):
     @app.post("/admin/events")
     @admin_required
     def admin_create_event():
-        vals, err = _event_form(request.form)
+        vals, err = forms.event_form(request.form)
         qr = None
-        if not err and vals["payment_mode"] == "bank_transfer" and _has_upload():
-            qr = _read_image_upload()
-            if qr is None:
-                err = "fix the QR image"  # _read_image_upload already flashed the reason
         if err:
-            if err != "fix the QR image":
-                flash(err, "error")
+            flash(err, "error")
+        elif vals["payment_mode"] == "bank_transfer" and forms.has_upload():
+            qr = forms.read_image_upload()  # flashes its own reason when the image is bad
+            err = qr is None
+        if err:
             return _admin_home_page(request.form), 400
         event_id = db.add_event(vals["name"], vals["event_date"], vals["venue"], vals["hold_hours"],
                                 vals["payment_note"], vals["organizer"], vals["organizer_contact"],
@@ -368,24 +318,7 @@ def _register_admin_routes(app):
         ev = _event_or_404(event_id)
         divisions = db.list_divisions(event_id)
         regs = db.list_registrations(event_id)
-        # Pending entries per division drive the "needs action" highlights.
-        pending = {d["id"]: 0 for d in divisions}
-        confirmed = {d["id"]: 0 for d in divisions}
-        for r in regs:
-            if r["status"] == "pending":
-                pending[r["division_id"]] = pending.get(r["division_id"], 0) + 1
-            elif r["status"] == "confirmed":
-                confirmed[r["division_id"]] = confirmed.get(r["division_id"], 0) + 1
-        formats = db.bracket_formats(event_id)
-        # Bracket status per division: ready (2+ paid teams, no bracket yet),
-        # ongoing (bracket drawn, no champion) or finished (champion declared).
-        states = {}
-        for d, n in confirmed.items():
-            if d in formats:
-                b = db.get_bracket(d)
-                states[d] = "finished" if b and b["champion"] else "ongoing"
-            elif n >= 2:
-                states[d] = "ready"
+        pending, formats, states = db.division_overview(event_id, divisions, regs)
         div_filter = _int(request.args.get("div"), 0)
         if div_filter not in pending:
             div_filter = 0
@@ -409,7 +342,7 @@ def _register_admin_routes(app):
     @admin_required
     def admin_update_event(event_id):
         _event_or_404(event_id)
-        vals, err = _event_form(request.form)
+        vals, err = forms.event_form(request.form)
         if err:
             flash(err, "error")
         else:
@@ -427,7 +360,7 @@ def _register_admin_routes(app):
         elif ev["payment_mode"] != "bank_transfer":
             flash("This event takes payment in person, so it has no QR.", "error")
         else:
-            data = _read_image_upload()
+            data = forms.read_image_upload()
             if data:
                 db.save_event_qr(event_id, data)
                 flash("Payment QR saved for this event.", "ok")
@@ -437,7 +370,7 @@ def _register_admin_routes(app):
     @admin_required
     def admin_add_division(event_id):
         _event_or_404(event_id)
-        vals, err = _division_form(request.form, with_format=True)
+        vals, err = forms.division_form(request.form, with_format=True)
         if err:
             flash(err, "error")
         else:
@@ -449,10 +382,8 @@ def _register_admin_routes(app):
     @app.post("/admin/d/<int:div_id>")
     @admin_required
     def admin_update_division(div_id):
-        dv = db.get_division(div_id)
-        if not dv:
-            abort(404, "Division not found.")
-        vals, err = _division_form(request.form, with_format=False)
+        _, dv = _division_or_404(div_id)
+        vals, err = forms.division_form(request.form, with_format=False)
         if err:
             flash(err, "error")
         else:
@@ -464,7 +395,7 @@ def _register_admin_routes(app):
     @admin_required
     def admin_add_registration(event_id):
         """The organizer adds a team themselves (walk-ins, people who message the organizer)."""
-        _event_or_404(event_id)
+        ev = _event_or_404(event_id)
         f = request.form
         div_id = _int(f.get("division_id"), 0)
         dv = db.get_division(div_id)
@@ -472,11 +403,8 @@ def _register_admin_routes(app):
             flash("Pick a division for this team.", "error")
             return redirect(url_for("admin_event", event_id=event_id) + "#registrations")
         paid = bool(f.get("paid"))
-        ref, err = db.register(
-            event_id, div_id, _clean(f.get("p1_name")),
-            _clean(f.get("contact_email")), _clean(f.get("contact_phone"), 50),
-            _clean(f.get("p2_name")) if dv["format"] == "doubles" else None,
-            by_admin=True, paid=paid, note=_clean(f.get("note"), 500) or None)
+        ref, err = _register_team(ev, dv, f, by_admin=True, paid=paid,
+                                  note=_clean(f.get("note"), 500) or None)
         if err:
             flash(err, "error")
         else:
@@ -508,7 +436,7 @@ def _register_admin_routes(app):
         ev, dv = _division_or_404(div_id)
         b = db.get_bracket(div_id)
         return render_template("admin/bracket.html", ev=ev, dv=dv, b=b,
-                               sections=_bracket_sections(b) if b else [],
+                               sections=bk.sections(b) if b else [],
                                teams=[] if b else db.confirmed_teams(div_id))
 
     @app.post("/admin/d/<int:div_id>/bracket")
@@ -576,62 +504,3 @@ def _admin_home_page(new_event_form):
         ev["pending"] = counts.get(ev["id"], {}).get("pending", 0)
         ev["confirmed"] = counts.get(ev["id"], {}).get("confirmed", 0)
     return render_template("admin/home.html", events=evs, hold_choices=HOLD_CHOICES, ev=new_event_form)
-
-
-def _event_form(f):
-    """Validate the event form. Returns (values, None) or (None, error message)."""
-    vals = {
-        "name": _clean(f.get("name")),
-        "event_date": _clean(f.get("event_date"), 50),
-        "venue": _clean(f.get("venue")),
-        "hold_hours": _int(f.get("hold_hours"), db.DEFAULT_HOLD_HOURS, 1, 720),
-        "organizer": _clean(f.get("organizer")),
-        "organizer_contact": contacts.join(f.getlist("organizer_contact")) if hasattr(f, "getlist")
-                             else contacts.join([f.get("organizer_contact", "")]),
-        "payment_mode": f.get("payment_mode", ""),
-        "payment_note": _clean(f.get("payment_note"), 500) or None,
-    }
-    if not vals["name"]:
-        return None, "Give the event a name."
-    if not vals["organizer"] or not vals["organizer_contact"]:
-        return None, "Add the organizer's name and how teams can contact them."
-    if vals["payment_mode"] not in db.PAYMENT_MODES:
-        return None, "Choose how teams pay: bank transfer or in person."
-    if vals["payment_mode"] == "bank_transfer" and not vals["payment_note"]:
-        return None, "For bank transfer, add the account name and number teams should pay to."
-    return vals, None
-
-
-def _division_form(f, with_format):
-    """Validate the division form. The format can't change once a division exists.
-    Returns (values, None) or (None, error message)."""
-    vals = {"name": _clean(f.get("name")),
-            "cap": _int(f.get("cap"), None, 1, 1000),
-            "fee": _int(f.get("fee"), None, 0, 1_000_000)}
-    if with_format:
-        vals["format"] = f.get("format") if f.get("format") in ("singles", "doubles") else None
-    if not vals["name"] or vals["cap"] is None or vals["fee"] is None or (with_format and not vals["format"]):
-        return None, "Division needs a name, " + ("a format, " if with_format else "") + \
-            "a cap of 1 or more and a fee (0 is fine)."
-    return vals, None
-
-
-def _has_upload():
-    f = request.files.get("qr")
-    return bool(f and f.filename)
-
-
-def _read_image_upload():
-    """The uploaded `qr` file's bytes if it is a real PNG/JPEG/GIF/WebP under 2 MB, else None."""
-    f = request.files.get("qr")
-    if not f or not f.filename:
-        flash("Choose an image file first.", "error")
-        return None
-    data = f.read(sec.MAX_QR_BYTES + 1)
-    if len(data) > sec.MAX_QR_BYTES:
-        flash("That image is too large (2 MB max).", "error")
-        return None
-    if not sec.image_type(data):
-        flash("Upload a PNG, JPEG, GIF or WebP image.", "error")
-        return None
-    return data

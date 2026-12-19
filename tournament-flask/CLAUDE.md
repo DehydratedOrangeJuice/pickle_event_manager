@@ -55,6 +55,7 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 
 ## App layout
 - `app.py`: app factory, public routes (`/`, `/e/<id>`, `/e/<id>/register/<div>`, `/e/<id>/bracket/<div>`, `/r/<ref>`, `/status`, `/qr/<id>`, `/privacy`), admin routes under `/admin` (bracket: `/admin/d/<div>/bracket`), `seed-demo` CLI command.
+- `forms.py`: form checkers (`event_form`, `division_form`), `to_int`/`clean`, QR upload reading. `dates.py`: `date_block` for the event-card calendar. `brackets.sections()` groups matches for the bracket pages; `db.division_overview()` feeds the admin event page.
 - `contacts.py`: splits/joins the organizer contact lines and turns them into buttons (phone → tel:, email → mailto:, Facebook/Instagram/Messenger/TikTok/WhatsApp/Viber/X/YouTube links get the platform's look via `templates/_contacts.html`; only http(s) links become links). The new-event form also takes an optional payment QR.
 - `brackets.py`: bracket shapes, seeding, byes, match numbers and round names (pure Python, unit-tested).
 - `security.py`: CSRF token, in-memory rate limits (register 10/10 min per IP, login 5 wrong per 15 min), image checks, CSV escaping. Limits are per process.
