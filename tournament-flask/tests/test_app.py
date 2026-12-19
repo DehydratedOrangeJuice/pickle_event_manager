@@ -413,3 +413,16 @@ def test_admin_add_team_respects_the_cap(client, db, event):
         post(client, f"/admin/e/{ev_id}/registrations",
              {"division_id": sgl, "p1_name": name, "contact_email": f"{name}@example.com", "contact_phone": name})
     assert [r["p1_name"] for r in db.list_registrations(ev_id)] == ["One"]
+
+
+def test_admin_marks_divisions_ready_for_a_bracket(client, db, event):
+    ev_id, dbl, _ = event
+    login(client)
+    assert "Ready to draw" not in client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
+    for i in range(2):
+        ref, _ = db.register(ev_id, dbl, f"P{i}", f"p{i}@example.com", f"0917 000 000{i}", f"Q{i}")
+        db.set_status(db.get_by_ref(ref)["id"], "confirmed")
+    assert "Ready to draw" in client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
+    db.create_bracket(dbl, "single_elim")
+    page = client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
+    assert "Ready to draw" not in page and "bracket drawn" in page

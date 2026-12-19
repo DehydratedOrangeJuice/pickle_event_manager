@@ -19,3 +19,5 @@
 {# Card surfaces. Change these to restyle every card at once. #}
 {% macro card_cls() -%}rounded-2xl bg-surface p-5 shadow-sm ring-1 ring-slate-200{%- endmacro %}
 {% macro tile_cls() -%}rounded-xl bg-surface p-4 shadow-sm ring-1 ring-slate-200{%- endmacro %}
+{# Back link, styled as a quiet button with a chevron (bigger tap target than a text link). #}
+{% macro back_cls() -%}inline-flex items-center gap-1 rounded-lg bg-surface py-1.5 pl-2 pr-3 text-sm font-semibold text-court-700 ring-1 ring-slate-300 hover:bg-court-50 hover:ring-court-600 focus:outline-none focus:ring-2 focus:ring-court-600/40{%- endmacro %}

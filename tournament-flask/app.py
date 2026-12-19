@@ -347,9 +347,15 @@ def _register_admin_routes(app):
         regs = db.list_registrations(event_id)
         # Pending entries per division drive the "needs action" highlights.
         pending = {d["id"]: 0 for d in divisions}
+        confirmed = {d["id"]: 0 for d in divisions}
         for r in regs:
             if r["status"] == "pending":
                 pending[r["division_id"]] = pending.get(r["division_id"], 0) + 1
+            elif r["status"] == "confirmed":
+                confirmed[r["division_id"]] = confirmed.get(r["division_id"], 0) + 1
+        formats = db.bracket_formats(event_id)
+        # "Ready": enough paid teams for a bracket, and none drawn yet.
+        ready = {d for d, n in confirmed.items() if n >= 2 and d not in formats}
         div_filter = _int(request.args.get("div"), 0)
         if div_filter not in pending:
             div_filter = 0
@@ -363,7 +369,7 @@ def _register_admin_routes(app):
         if status_filter:
             regs = [r for r in regs if r["status"] == status_filter]
         return render_template("admin/event.html", ev=ev, divisions=divisions,
-                               bracket_formats=db.bracket_formats(event_id),
+                               bracket_formats=formats, ready=ready,
                                regs=regs, counts=counts, total=total, pending=pending,
                                status_filter=status_filter, div_filter=div_filter,
                                has_qr=db.has_event_qr(event_id),

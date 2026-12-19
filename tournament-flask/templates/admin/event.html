@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf, input_cls, btn_cls, badge, card_cls with context %}
+{% from "_macros.html" import csrf, input_cls, btn_cls, badge, card_cls, back_cls with context %}
 {% block title %}{{ ev.name }} · Admin · Pikol Bacolod Events{% endblock %}
 {% block width %}max-w-4xl{% endblock %}
 {% block content %}
@@ -7,6 +7,7 @@
 {% set cur = (divisions | selectattr('id', 'equalto', div_filter) | first) if div_filter else none %}
 {# Classes for the "needs action" highlight, used on tiles, tabs and cards. #}
 {% set warn_ring = 'bg-amber-50 ring-2 ring-amber-300' %}
+{% set ready_pill = 'rounded-full bg-ball px-2 py-0.5 text-xs font-bold text-[#13365E]' %}
 {% set warn_pill = 'inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-amber-400 px-1.5 text-xs font-bold text-amber-950' %}
 {# Panels (data-panel) stay hidden until a #link to them is clicked; see app.css / app.js. #}
 
@@ -18,7 +19,7 @@
 {%- endmacro %}
 
 <div data-swap-root>
-<a href="{{ url_for('admin_home') }}" class="text-sm text-court-700 hover:underline">&larr; All events</a>
+<a href="{{ url_for('admin_home') }}" class="{{ back_cls() }}"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>All events</span></a>
 <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
   <div>
     <h1 class="text-2xl font-extrabold tracking-tight">{{ ev.name }}</h1>
@@ -94,7 +95,7 @@
       <a data-swap href="{{ url_for('admin_event', event_id=ev.id, div=id or None, status=status_filter or None) }}#registrations"
          class="flex min-h-[2.75rem] items-center gap-2 rounded-lg px-3.5 py-2 font-semibold {{ cls }}"
          {{ 'aria-current="page"' | safe if active }}>
-        {{ name }}{% if p %}<span class="{{ warn_pill }}" title="{{ p }} to review">{{ p }}</span>{% endif %}
+        {{ name }}{% if id in ready %}<span class="{{ ready_pill }}" title="Enough paid teams to draw the bracket">Ready</span>{% endif %}{% if p %}<span class="{{ warn_pill }}" title="{{ p }} to review">{{ p }}</span>{% endif %}
       </a>
     {% endfor %}
     <a href="#new-division" class="flex min-h-[2.75rem] items-center gap-1 rounded-lg border-2 border-dashed border-court-600 px-3.5 py-2 font-semibold text-court-700 hover:bg-court-50">
@@ -132,10 +133,10 @@
   {% if cur %}
   <div class="mt-3 rounded-xl bg-surface p-3 ring-1 ring-slate-200 sm:p-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="text-sm text-slate-600"><span class="capitalize">{{ cur.format }}</span> · ₱{{ cur.fee }} · {{ cur.taken }} of {{ cur.cap }} slots taken · {{ cur.left }} left</div>
+      <div class="text-sm text-slate-600"><span class="capitalize">{{ cur.format }}</span> · ₱{{ cur.fee }} · {{ cur.taken }} of {{ cur.cap }} slots taken · {{ cur.left }} left{% if cur.id in ready %} · <span class="{{ ready_pill }}">Ready to draw</span>{% elif cur.id in bracket_formats %} · bracket drawn{% endif %}</div>
       <div class="flex gap-2">
         <a href="#edit-division" class="{{ btn_cls('secondary', 'sm') }}">Edit</a>
-        <a href="{{ url_for('admin_bracket', div_id=cur.id) }}" class="{{ btn_cls('secondary', 'sm') }}">{{ 'Bracket' if cur.id in bracket_formats else 'Draw bracket' }}</a>
+        <a href="{{ url_for('admin_bracket', div_id=cur.id) }}" class="{{ btn_cls('primary' if cur.id in ready else 'secondary', 'sm') }}">{{ 'Bracket' if cur.id in bracket_formats else 'Draw bracket' }}</a>
       </div>
     </div>
     <div class="mt-2">{{ fill_bar(cur) }}</div>
@@ -164,7 +165,7 @@
       <a data-swap href="{{ url_for('admin_event', event_id=ev.id, div=d.id) }}#registrations" class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-3 py-2 hover:bg-slate-50 sm:grid-cols-[14rem_1fr_9rem]">
         <span class="truncate text-sm font-semibold">{{ d.name }}</span>
         <span class="order-last col-span-2 sm:order-none sm:col-span-1">{{ fill_bar(d) }}</span>
-        <span class="whitespace-nowrap text-right text-xs text-slate-600">{{ d.taken }}/{{ d.cap }}{% if p %} · <span class="font-semibold text-amber-800">{{ p }} to review</span>{% endif %}</span>
+        <span class="whitespace-nowrap text-right text-xs text-slate-600">{% if d.id in ready %}<span class="{{ ready_pill }}">Ready</span> {% endif %}{{ d.taken }}/{{ d.cap }}{% if p %} · <span class="font-semibold text-amber-800">{{ p }} to review</span>{% endif %}</span>
       </a>
     </li>
     {% endfor %}

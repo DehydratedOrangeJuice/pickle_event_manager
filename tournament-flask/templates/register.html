@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf, input_cls, btn_cls, card_cls with context %}
+{% from "_macros.html" import csrf, input_cls, btn_cls, card_cls, back_cls with context %}
 {% block title %}Register · {{ dv.name }} · Pikol Bacolod Events{% endblock %}
 {% block content %}
-<a href="{{ url_for('event_page', event_id=ev.id) }}" class="text-sm text-court-700 hover:underline">&larr; {{ ev.name }}</a>
+<a href="{{ url_for('event_page', event_id=ev.id) }}" class="{{ back_cls() }}"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>{{ ev.name }}</span></a>
 <h1 class="mt-2 text-2xl font-extrabold tracking-tight">Register for {{ dv.name }}</h1>
 <p class="mt-1 text-sm text-slate-600">{{ dv.format | capitalize }} · {{ dv.fee | peso }} · {{ left }} slot{{ '' if left == 1 else 's' }} left</p>
 

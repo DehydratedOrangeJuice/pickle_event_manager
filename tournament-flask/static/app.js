@@ -7,6 +7,23 @@ document.addEventListener('click', function (e) {
   try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (err) {}
 });
 
+// Back-to-top button: appears once the page header has scrolled out of view.
+(function () {
+  var btn = document.querySelector('[data-back-to-top]');
+  var header = document.querySelector('body > header');
+  if (!btn || !header || !('IntersectionObserver' in window)) return;
+  new IntersectionObserver(function (entries) {
+    var show = !entries[0].isIntersecting;
+    btn.classList.toggle('opacity-0', !show);
+    btn.classList.toggle('pointer-events-none', !show);
+    btn.tabIndex = show ? 0 : -1;
+  }).observe(header);
+  btn.addEventListener('click', function () {
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+  });
+})();
+
 // Fold-away panels: a link to "#id" of a [data-panel] opens it, [data-close] closes its panel.
 document.addEventListener('click', function (e) {
   var a = e.target.closest('a[href^="#"]');
