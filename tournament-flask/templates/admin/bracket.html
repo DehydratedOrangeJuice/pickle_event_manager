@@ -39,7 +39,7 @@
         <legend class="text-sm font-medium">Format</legend>
         <div class="mt-1 flex flex-wrap gap-3">
           {% for value, label in bracket_labels.items() %}
-          <label class="flex items-center gap-2 rounded-lg bg-paper px-3 py-2 text-sm ring-1 ring-slate-300">
+          <label class="flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm ring-1 ring-slate-300">
             <input type="radio" name="format" value="{{ value }}" {{ 'checked' if loop.first }} class="h-4 w-4"> {{ label }}
           </label>
           {% endfor %}
@@ -52,7 +52,7 @@
         <ol class="mt-2 divide-y divide-slate-200 rounded-lg ring-1 ring-slate-200">
           {% for t in teams %}
           <li class="flex items-center gap-3 px-3 py-2">
-            <input name="seed_{{ t.id }}" type="number" min="1" max="{{ teams|length }}" value="{{ loop.index }}" aria-label="Seed for {{ t.name }}" class="w-16 rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
+            <input name="seed_{{ t.id }}" type="number" min="1" max="{{ teams|length }}" value="{{ loop.index }}" aria-label="Seed for {{ t.name }}" class="w-16 rounded-lg border border-slate-300 bg-surface px-2 py-1.5 text-sm">
             <span class="text-sm">{{ t.name }}</span>
           </li>
           {% endfor %}

@@ -351,3 +351,30 @@ def test_event_page_links_back_to_events(client, event):
     ev_id, _, _ = event
     html = client.get(f"/e/{ev_id}").get_data(as_text=True)
     assert "All events" in html and 'href="/"' in html
+
+
+def test_admin_event_filters_by_division_and_status(client, db, event):
+    ev_id, dbl, sgl = event
+    db.register(ev_id, dbl, "Ana", "ana@example.com", "0917 000 0001", "Bea")
+    ref, _ = db.register(ev_id, sgl, "Cris", "cris@example.com", "0917 000 0002")
+    db.set_status(db.get_by_ref(ref)["id"], "confirmed")
+    login(client)
+    page = client.get(f"/admin/e/{ev_id}").get_data(as_text=True)
+    assert "ana@example.com" in page and "cris@example.com" in page
+    assert "1 to review" in page  # the doubles division is flagged
+    page = client.get(f"/admin/e/{ev_id}?div={sgl}").get_data(as_text=True)
+    assert "cris@example.com" in page and "ana@example.com" not in page
+    assert "pending (0)" in page and "All (1)" in page  # counts follow the division
+    page = client.get(f"/admin/e/{ev_id}?div={dbl}&status=confirmed").get_data(as_text=True)
+    assert "ana@example.com" not in page and "cris@example.com" not in page
+    # an unknown division falls back to all divisions
+    assert "ana@example.com" in client.get(f"/admin/e/{ev_id}?div=9999").get_data(as_text=True)
+
+
+def test_admin_action_keeps_the_open_tabs(client, db, event):
+    ev_id, dbl, _ = event
+    ref, _ = db.register(ev_id, dbl, "Ana", "ana@example.com", "0917 000 0001", "Bea")
+    login(client)
+    r = post(client, f"/admin/reg/{db.get_by_ref(ref)['id']}",
+             {"action": "confirmed", "event_id": ev_id, "div_filter": dbl, "status_filter": "pending"})
+    assert f"div={dbl}" in r.headers["Location"] and "status=pending" in r.headers["Location"]

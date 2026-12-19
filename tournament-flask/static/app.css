@@ -1,0 +1,47 @@
+/* Theme colours. Light values match the original look; dark values are navy-tinted
+   so the site keeps the #13365E brand feel. Tailwind reads these through base.html. */
+:root {
+  color-scheme: light;
+  --ink: 15 23 42; --canvas: 248 248 248; --surface: 248 248 248;
+  --s50: 248 250 252; --s100: 241 245 249; --s200: 226 232 240; --s300: 203 213 225; --s400: 148 163 184;
+  --s500: 100 116 139; --s600: 71 85 105; --s700: 51 65 85; --s800: 30 41 59; --s900: 15 23 42;
+}
+html.dark {
+  color-scheme: dark;
+  --ink: 232 238 246; --canvas: 9 24 43; --surface: 16 37 63;
+  --s50: 22 45 74; --s100: 26 50 82; --s200: 39 64 97; --s300: 58 84 118; --s400: 112 132 160;
+  --s500: 150 168 192; --s600: 176 192 212; --s700: 203 215 229; --s800: 226 232 240; --s900: 241 245 249;
+}
+
+/* Fixed brand and status colours that need a dark-mode partner. */
+html.dark .text-court-700, html.dark .text-court-800, html.dark .text-court-900 { color: #a9c7ee; }
+html.dark .bg-court-50, html.dark .hover\:bg-court-50:hover { background-color: #15335a; }
+html.dark .bg-court-100 { background-color: #1d4070; }
+html.dark .ring-court-100 { --tw-ring-color: #24497a; }
+html.dark .bg-court-700 { background-color: #2a5a94; }
+html.dark .border-court-700 { border-color: #a9c7ee; }
+html.dark .hover\:bg-court-800:hover { background-color: #336aa8; }
+html.dark .bg-amber-50 { background-color: #2a3540; }
+html.dark .bg-court-600 { background-color: #5b8fd0; }
+html.dark .bg-amber-100 { background-color: rgb(180 120 20 / .28); }
+html.dark .text-amber-700, html.dark .text-amber-800, html.dark .text-amber-900 { color: #fcd34d; }
+html.dark .ring-amber-300, html.dark .ring-amber-200 { --tw-ring-color: rgb(217 160 40 / .55); }
+html.dark .border-amber-400 { border-color: #d9a02c; }
+html.dark .bg-red-50, html.dark .hover\:bg-red-50:hover { background-color: rgb(150 30 30 / .22); }
+html.dark .bg-red-100 { background-color: rgb(150 30 30 / .32); }
+html.dark .text-red-700, html.dark .text-red-800, html.dark .text-red-900 { color: #fca5a5; }
+html.dark .ring-red-200 { --tw-ring-color: rgb(220 80 80 / .45); }
+
+/* Smooth page changes: browsers that support it cross-fade between pages,
+   and app.js uses the same effect when it swaps the admin page in place. */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
+[data-swap-root] { transition: opacity 120ms ease; }
+[data-swap-root][aria-busy="true"] { opacity: .6; }
+body { transition: background-color 200ms ease, color 200ms ease; }
+details > summary { list-style: none; cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+  [data-swap-root], body { transition: none; }
+}

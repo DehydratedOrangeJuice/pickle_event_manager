@@ -1,0 +1,77 @@
+// Small enhancements, no framework. Every page works without this file.
+
+// Dark mode toggle: remembers the choice; otherwise follows the phone/PC setting.
+document.addEventListener('click', function (e) {
+  if (!e.target.closest('[data-theme-toggle]')) return;
+  var dark = document.documentElement.classList.toggle('dark');
+  try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (err) {}
+});
+
+// In-place updates for pages marked data-swap-root: tab links (a[data-swap]) and
+// forms load the next page in the background and swap only the page content,
+// so the page doesn't flash or jump back to the top.
+(function () {
+  var busy = false;
+
+  function root() { return document.querySelector('[data-swap-root]'); }
+
+  function swap(html, url, push) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    // Swap all of <main>, so flash messages ("Saved.") come along too.
+    var next = doc.querySelector('[data-swap-root]') && doc.getElementById('main');
+    var cur = root() && document.getElementById('main');
+    if (!next || !cur) { window.location.href = url; return; }
+    var y = window.scrollY;
+    var apply = function () {
+      cur.replaceWith(next);
+      document.title = doc.title;
+      window.scrollTo(0, y);
+    };
+    if (push) history.pushState({ swap: true }, '', url);
+    else history.replaceState({ swap: true }, '', url);
+    if (document.startViewTransition) document.startViewTransition(apply);
+    else apply();
+  }
+
+  function load(url, opts, push) {
+    if (busy) return;
+    busy = true;
+    var cur = root();
+    cur.setAttribute('aria-busy', 'true');
+    fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } }, opts))
+      .then(function (res) {
+        return res.text().then(function (html) {
+          var ct = res.headers.get('content-type') || '';
+          if (!res.ok || ct.indexOf('text/html') < 0) {
+            // Errors, logins and downloads: show them the normal way.
+            document.open(); document.write(html); document.close();
+            return;
+          }
+          swap(html, res.url.split('#')[0], push);
+        });
+      })
+      .catch(function () { window.location.href = url; })
+      .finally(function () { busy = false; var r = root(); if (r) r.removeAttribute('aria-busy'); });
+  }
+
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('a[data-swap]');
+    if (!a || !root() || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    load(a.href, {}, true);
+  });
+
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!root() || !root().contains(form) || form.hasAttribute('data-no-swap')) return;
+    // Read the attributes: form.action would return a field named "action" instead.
+    if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') return;
+    e.preventDefault();
+    var url = new URL(form.getAttribute('action') || window.location.href, window.location.href).href;
+    load(url, { method: 'POST', body: new FormData(form, e.submitter) }, false);
+  });
+
+  window.addEventListener('popstate', function () {
+    if (root()) load(window.location.href, {}, false);
+  });
+})();

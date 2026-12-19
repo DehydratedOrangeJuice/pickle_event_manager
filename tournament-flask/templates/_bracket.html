@@ -38,7 +38,7 @@
       <span class="font-medium text-slate-700">{{ b.teams.get(m.winner, '') }}</span> · bye, goes through
     </div>
   {%- else -%}
-  <div id="m{{ m.id }}" class="overflow-hidden rounded-lg bg-paper shadow-sm ring-1 {{ 'ring-court-600' if m.state == 'ready' else 'ring-slate-200' }} {{ 'opacity-60' if m.state == 'skipped' }}">
+  <div id="m{{ m.id }}" class="overflow-hidden rounded-lg bg-surface shadow-sm ring-1 {{ 'ring-court-600' if m.state == 'ready' else 'ring-slate-200' }} {{ 'opacity-60' if m.state == 'skipped' }}">
     <div class="flex items-center justify-between bg-slate-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
       <span>{{ 'Match %d' % m.num if m.num else 'Bye' }}</span>
       <span>{% if m.state == 'ready' %}<span class="text-court-700">Up next</span>{% elif m.state == 'skipped' %}Not needed{% elif m.state == 'done' and m.score %}{{ m.score }}{% elif m.state == 'done' %}Final{% endif %}</span>
@@ -51,7 +51,7 @@
       {# Score row comes first in the page so Enter in the score box presses Save, not a team. #}
       <div class="flex flex-col">
         <div class="order-last flex items-center gap-1 border-t border-slate-200 p-1.5">
-          <input name="score" maxlength="60" value="{{ m.score or '' }}" placeholder="Score, e.g. 11-7, 11-9" aria-label="Score for match {{ m.num }}" class="min-w-0 flex-1 rounded border border-slate-300 px-2 py-1 text-xs">
+          <input name="score" maxlength="60" value="{{ m.score or '' }}" placeholder="Score, e.g. 11-7, 11-9" aria-label="Score for match {{ m.num }}" class="min-w-0 flex-1 rounded border border-slate-300 bg-surface px-2 py-1 text-xs">
           <button name="action" value="score" class="rounded px-2 py-1 text-xs font-semibold text-court-700 hover:bg-court-50">Save</button>
           {% if m.state == 'done' %}<button name="action" value="clear" class="rounded px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Clear</button>{% endif %}
         </div>

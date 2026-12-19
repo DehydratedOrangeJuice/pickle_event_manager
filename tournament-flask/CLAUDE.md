@@ -10,6 +10,8 @@ If this file and the vault disagree, ask Lloyd, then update both.
 ## Stack
 - Python 3, Flask (app factory in `app.py`), Jinja templates in `templates/`, static files in `static/`
 - Styling: Tailwind via CDN, mobile-first. Brand details live in `docs/KICKOFF.md`
+- Dark mode (2026-12-19): `darkMode: 'class'`. `ink`, `canvas` (page), `surface` (cards/inputs) and the whole `slate` scale are CSS variables in `static/app.css`, so most classes flip on their own; fixed brand/status colours get their dark partner in the same file. Use `bg-surface` for cards, not `bg-paper` (`paper` stays #F8F8F8 for text on navy). The toggle is in the header and remembered in localStorage. When the CDN is swapped for built CSS, copy the colour config from `base.html` into `tailwind.config.js`.
+- `static/app.js` (no framework): theme toggle, and in-place updates for pages with `data-swap-root` (admin event page). Links with `data-swap` and every POST form inside it are fetched and only `<main>` is swapped, with a View Transition fade. Without JS everything still works as plain links/forms.
 - Data layer: `db.py` (SQLAlchemy Core). SQLite locally, Postgres (Neon or Supabase) in production via `DATABASE_URL`
 - Hosting target: Render (gunicorn), database on Neon/Supabase free tier
 - Tests: pytest (`tests/`)
@@ -54,6 +56,7 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 - `app.py`: app factory, public routes (`/`, `/e/<id>`, `/e/<id>/register/<div>`, `/e/<id>/bracket/<div>`, `/r/<ref>`, `/status`, `/qr/<id>`, `/privacy`), admin routes under `/admin` (bracket: `/admin/d/<div>/bracket`), `seed-demo` CLI command.
 - `brackets.py`: bracket shapes, seeding, byes, match numbers and round names (pure Python, unit-tested).
 - `security.py`: CSRF token, in-memory rate limits (register 10/10 min per IP, login 5 wrong per 15 min), image checks, CSV escaping. Limits are per process.
+- Admin event page (`/admin/e/<id>?div=<division id>&status=<status>`): at-a-glance tiles, compact division cards (edit and new-division forms fold away), registrations with division tabs then status tabs, event settings folded at the bottom. Pending entries are highlighted amber on tiles, tabs and cards.
 - `templates/`: Jinja + Tailwind. `_bracket.html` draws a bracket for both the public and admin pages. `_macros.html` holds the status badge, CSRF field and button/input classes (import `with context`).
 
 ## Security requirements (checklist, implement before launch)

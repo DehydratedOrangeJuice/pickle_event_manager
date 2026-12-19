@@ -19,7 +19,7 @@
   {% set mode = ev.get('payment_mode') or 'bank_transfer' %}
   <div class="mt-1 flex flex-wrap gap-3">
     {% for value, label in payment_labels.items() %}
-    <label class="flex items-center gap-2 rounded-lg bg-paper px-3 py-2 text-sm ring-1 ring-slate-300">
+    <label class="flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm ring-1 ring-slate-300">
       <input type="radio" name="payment_mode" value="{{ value }}" {{ 'checked' if mode == value }} class="h-4 w-4"> {{ label }}
     </label>
     {% endfor %}

@@ -343,14 +343,29 @@ def _register_admin_routes(app):
     @admin_required
     def admin_event(event_id):
         ev = _event_or_404(event_id)
-        status_filter = request.args.get("status", "")
+        divisions = db.list_divisions(event_id)
         regs = db.list_registrations(event_id)
+        # Pending entries per division drive the "needs action" highlights.
+        pending = {d["id"]: 0 for d in divisions}
+        for r in regs:
+            if r["status"] == "pending":
+                pending[r["division_id"]] = pending.get(r["division_id"], 0) + 1
+        div_filter = _int(request.args.get("div"), 0)
+        if div_filter not in pending:
+            div_filter = 0
+        if div_filter:
+            regs = [r for r in regs if r["division_id"] == div_filter]
         counts = {s: sum(r["status"] == s for r in regs) for s in db.STATUSES}
-        if status_filter in db.STATUSES:
+        total = len(regs)
+        status_filter = request.args.get("status", "")
+        if status_filter not in db.STATUSES:
+            status_filter = ""
+        if status_filter:
             regs = [r for r in regs if r["status"] == status_filter]
-        return render_template("admin/event.html", ev=ev, divisions=db.list_divisions(event_id),
+        return render_template("admin/event.html", ev=ev, divisions=divisions,
                                bracket_formats=db.bracket_formats(event_id),
-                               regs=regs, counts=counts, status_filter=status_filter,
+                               regs=regs, counts=counts, total=total, pending=pending,
+                               status_filter=status_filter, div_filter=div_filter,
                                has_qr=db.has_event_qr(event_id),
                                hold_choices=HOLD_CHOICES)
 
@@ -422,7 +437,8 @@ def _register_admin_routes(app):
         else:
             err = "Unknown action."
         flash(err or "Saved.", "error" if err else "ok")
-        back = url_for("admin_event", event_id=event_id, status=f.get("status_filter") or None)
+        back = url_for("admin_event", event_id=event_id, div=_int(f.get("div_filter"), 0) or None,
+                       status=f.get("status_filter") or None)
         return redirect(back + "#registrations")
 
     @app.get("/admin/d/<int:div_id>/bracket")
