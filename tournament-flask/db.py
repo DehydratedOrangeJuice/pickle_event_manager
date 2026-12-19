@@ -11,7 +11,7 @@ import brackets as bk
 import validate
 
 DEFAULT_HOLD_HOURS = 24
-FORMATS = ("doubles", "singles")
+DIVISION_FORMATS = ("doubles", "singles")  # players per team: 2 or 1
 QR_PREFIX = "qr"            # payment QR assets are named "qr:<event_id>"
 PAYMENT_MODES = ("bank_transfer", "in_person")  # bank transfer shows the event's QR; in person needs none
 INACTIVE = ("expired", "rejected", "cancelled")  # statuses that don't hold a slot
@@ -167,8 +167,8 @@ def set_event(event_id, **vals):
 
 def add_division(event_id, name, fmt, cap, fee):
     """Returns the new division's id."""
-    if fmt not in FORMATS:
-        raise ValueError(f"format must be one of {FORMATS}")
+    if fmt not in DIVISION_FORMATS:
+        raise ValueError(f"format must be one of {DIVISION_FORMATS}")
     with engine().begin() as c:
         res = c.execute(insert(divisions).values(event_id=event_id, name=name, format=fmt, cap=cap, fee=fee))
         return res.inserted_primary_key[0]

@@ -65,8 +65,9 @@ class RateLimiter:
                     self._trim(self.hits[k], t)
                     if not self.hits[k]:
                         del self.hits[k]
-                if len(self.hits) > 10000:  # still too many (a flood of addresses): oldest first
-                    for k in sorted(self.hits, key=lambda k: self.hits[k][-1])[:len(self.hits) - 10000]:
+                if len(self.hits) > 9000:  # still too many (a flood of addresses): drop the oldest,
+                    # down to 9,000 so this sort doesn't run again on the very next hit
+                    for k in sorted(self.hits, key=lambda k: self.hits[k][-1])[:len(self.hits) - 9000]:
                         del self.hits[k]
 
     def reset(self, key):

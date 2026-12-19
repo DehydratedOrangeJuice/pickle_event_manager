@@ -46,7 +46,7 @@ def division_form(f, with_format):
             "cap": to_int(f.get("cap"), None, 1, 1000),
             "fee": to_int(f.get("fee"), None, 0, 1_000_000)}
     if with_format:
-        vals["format"] = f.get("format") if f.get("format") in ("singles", "doubles") else None
+        vals["format"] = f.get("format") if f.get("format") in db.DIVISION_FORMATS else None
     if not validate.has_letter_or_digit(vals["name"]) or vals["cap"] is None or vals["fee"] is None or (with_format and not vals["format"]):
         return None, "Division needs a name, " + ("a format, " if with_format else "") + \
             "a cap of 1 or more and a fee (0 is fine)."
