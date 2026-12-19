@@ -345,3 +345,9 @@ def test_security_headers(client):
     r = client.get("/")
     assert r.headers["X-Frame-Options"] == "DENY"
     assert r.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_event_page_links_back_to_events(client, event):
+    ev_id, _, _ = event
+    html = client.get(f"/e/{ev_id}").get_data(as_text=True)
+    assert "All events" in html and 'href="/"' in html

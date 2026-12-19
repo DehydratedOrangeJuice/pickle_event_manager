@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ ev.name }} · Pikol Bacolod Events{% endblock %}
 {% block content %}
-<h1 class="text-2xl font-extrabold tracking-tight">{{ ev.name }}</h1>
+<a href="{{ url_for('home') }}" class="inline-flex items-center gap-1 text-sm font-medium text-court-700 hover:underline">&larr; All events</a>
+<h1 class="mt-2 text-2xl font-extrabold tracking-tight">{{ ev.name }}</h1>
 <p class="mt-1 text-slate-600">{{ ev.event_date or 'Date to follow' }}{% if ev.venue %} · {{ ev.venue }}{% endif %}</p>
 <dl class="mt-3 grid gap-2 rounded-xl bg-paper p-4 text-sm ring-1 ring-slate-200 sm:grid-cols-2">
   <div><dt class="text-slate-500">Organizer</dt><dd class="font-medium">{{ ev.organizer or 'To be announced' }}{% if ev.organizer_contact %}<span class="block font-normal text-slate-600">{{ ev.organizer_contact }}</span>{% endif %}</dd></div>

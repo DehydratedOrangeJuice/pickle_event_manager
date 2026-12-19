@@ -20,6 +20,7 @@
         Pikol Bacolod Events
       </a>
       <nav class="flex items-center gap-4 text-sm font-medium">
+        <a href="{{ url_for('home') }}" class="hidden hover:text-ball sm:inline">Events</a>
         <a href="{{ url_for('status') }}" class="hover:text-ball">Check my status</a>
         {% if is_admin %}
           <a href="{{ url_for('admin_home') }}" class="hover:text-ball">Admin</a>
