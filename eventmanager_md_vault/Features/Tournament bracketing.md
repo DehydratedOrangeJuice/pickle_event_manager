@@ -8,3 +8,5 @@ This should be within the tournament entity since each tournament/event would ha
 Not all events would use bracketing, as such the option to omit this is good; since we would be using the app just to handle registration in some cases.
 
 League play (teams of 6 to 10 players, schedules, standings) is a stretch goal, after brackets.
+
+Built 2026-12-19: single and double elimination. Each division can have its own bracket (optional). The organizer draws it from the confirmed teams with seed numbers or a random draw, then taps the winner of each match and can add the score. Double elimination has a reset final if the losers-bracket team wins the grand final. Players see the bracket from the event page. Round robin and double round robin are next.

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Pikol Bacolod Events{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { theme: { extend: { colors: {
+      court: { 50:'#eef3f9', 100:'#dbe5f1', 600:'#1f4b7f', 700:'#13365E', 800:'#0f2c4d', 900:'#13365E' },
+      paper: '#F8F8F8', ball: '#d9f99d', ink: '#0f172a'
+    } } } };
+  </script>
+</head>
+<body class="min-h-screen bg-paper text-ink antialiased">
+  <header class="bg-court-900 text-paper">
+    <div class="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
+      <a href="{{ url_for('home') }}" class="flex items-center gap-2 text-lg font-extrabold tracking-tight">
+        <span class="inline-block h-6 w-6 rounded-full bg-ball ring-2 ring-paper/40" aria-hidden="true"></span>
+        Pikol Bacolod Events
+      </a>
+      <nav class="flex items-center gap-4 text-sm font-medium">
+        <a href="{{ url_for('home') }}" class="hidden hover:text-ball sm:inline">Events</a>
+        <a href="{{ url_for('status') }}" class="hover:text-ball">Check my status</a>
+        {% if is_admin %}
+          <a href="{{ url_for('admin_home') }}" class="hover:text-ball">Admin</a>
+          <form method="post" action="{{ url_for('admin_logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="hover:text-ball">Log out</button>
+          </form>
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+  <main class="mx-auto {% block width %}max-w-3xl{% endblock %} px-4 py-6">
+    {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in msgs %}
+        <div class="mb-4 rounded-lg px-4 py-3 text-sm font-medium
+          {{ 'bg-red-50 text-red-800 ring-1 ring-red-200' if cat == 'error' else 'bg-court-50 text-court-800 ring-1 ring-court-100' }}"
+          role="{{ 'alert' if cat == 'error' else 'status' }}">{{ msg }}</div>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="mx-auto {{ self.width() }} px-4 pb-8 text-xs text-slate-500">
+    <a href="{{ url_for('privacy') }}" class="underline">Privacy notice</a>
+    {% if not is_admin %} · <a href="{{ url_for('admin_login') }}" class="underline">Organizer login</a>{% endif %}
+  </footer>
+</body>
+</html>

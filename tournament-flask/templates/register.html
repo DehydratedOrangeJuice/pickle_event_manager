@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, input_cls, btn_cls, card_cls with context %}
+{% block title %}Register · {{ dv.name }} · Pikol Bacolod Events{% endblock %}
+{% block content %}
+<a href="{{ url_for('event_page', event_id=ev.id) }}" class="text-sm text-court-700 hover:underline">&larr; {{ ev.name }}</a>
+<h1 class="mt-2 text-2xl font-extrabold tracking-tight">Register for {{ dv.name }}</h1>
+<p class="mt-1 text-sm text-slate-600">{{ dv.format | capitalize }} · {{ dv.fee | peso }} · {{ left }} slot{{ '' if left == 1 else 's' }} left</p>
+
+{% if not ev.is_open or left == 0 %}
+  <p class="mt-4 rounded-lg bg-slate-200 px-4 py-3 text-sm font-medium">This division is not taking registrations right now.</p>
+{% else %}
+<form method="post" class="mt-6 space-y-5 {{ card_cls() }}" novalidate>
+  {{ csrf() }}
+  <div class="hidden" aria-hidden="true">
+    <label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+  </div>
+  <fieldset class="space-y-4">
+    <legend class="text-sm font-bold uppercase tracking-wide text-slate-500">{{ 'Players' if dv.format == 'doubles' else 'Player' }}</legend>
+    <label class="block text-sm font-medium">{{ 'Player 1 name' if dv.format == 'doubles' else 'Full name' }}
+      <input name="p1_name" required maxlength="200" value="{{ form.get('p1_name', '') }}" class="{{ input_cls() }}" autocomplete="name">
+    </label>
+    {% if dv.format == 'doubles' %}
+    <label class="block text-sm font-medium">Player 2 name (partner)
+      <input name="p2_name" required maxlength="200" value="{{ form.get('p2_name', '') }}" class="{{ input_cls() }}">
+    </label>
+    {% endif %}
+  </fieldset>
+  <fieldset class="space-y-4">
+    <legend class="text-sm font-bold uppercase tracking-wide text-slate-500">Team contact</legend>
+    <p class="text-sm text-slate-600">One person the organizer can reach about this entry. Not shown publicly.</p>
+    <label class="block text-sm font-medium">Email
+      <input name="contact_email" type="email" required maxlength="200" value="{{ form.get('contact_email', '') }}" class="{{ input_cls() }}" autocomplete="email" inputmode="email">
+    </label>
+    <label class="block text-sm font-medium">Mobile number
+      <input name="contact_phone" type="tel" required maxlength="50" value="{{ form.get('contact_phone', '') }}" class="{{ input_cls() }}" autocomplete="tel" inputmode="tel" placeholder="0917 123 4567">
+    </label>
+  </fieldset>
+  <label class="flex items-start gap-3 text-sm">
+    <input type="checkbox" name="consent" value="1" class="mt-0.5 h-5 w-5 rounded border-slate-300 text-court-700" {{ 'checked' if form.get('consent') }}>
+    <span>I agree that the organizer may keep these names and contact details to run this event, as described in the <a href="{{ url_for('privacy') }}" target="_blank" class="text-court-700 underline">privacy notice</a>.</span>
+  </label>
+  <button class="{{ btn_cls() }} w-full">Register and get my reference code</button>
+  <p class="text-xs text-slate-500">Your slot is held for {{ ev.hold_hours or 24 }} hours. You'll see the payment QR on the next page.</p>
+</form>
+{% endif %}
+{% endblock %}

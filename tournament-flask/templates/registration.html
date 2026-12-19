@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge, card_cls with context %}
+{% block title %}{{ r.ref }} · Pikol Bacolod Events{% endblock %}
+{% block content %}
+{% if just_registered %}
+  <div class="mb-4 rounded-2xl bg-court-700 p-5 text-paper shadow">
+    <div class="text-sm font-semibold uppercase tracking-wide text-court-100">You're registered</div>
+    <div class="mt-1 text-lg">Save your reference code. You need it to check your status.</div>
+  </div>
+{% endif %}
+<div class="{{ card_cls() }}">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Reference code</div>
+      <div class="font-mono text-3xl font-extrabold tracking-wider">{{ r.ref }}</div>
+    </div>
+    {{ badge(r.status) }}
+  </div>
+  <dl class="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+    <div><dt class="text-slate-500">Event</dt><dd class="font-medium"><a class="hover:underline" href="{{ url_for('event_page', event_id=r.event_id) }}">{{ r.event }}</a></dd></div>
+    <div><dt class="text-slate-500">Division</dt><dd class="font-medium">{{ r.division }}</dd></div>
+    <div><dt class="text-slate-500">{{ 'Players' if r.p2_name else 'Player' }}</dt><dd class="font-medium">{{ r.p1_name }}{% if r.p2_name %} &amp; {{ r.p2_name }}{% endif %}</dd></div>
+    <div><dt class="text-slate-500">Fee</dt><dd class="font-medium">{{ r.fee | peso }}</dd></div>
+  </dl>
+</div>
+
+{% if r.status == 'pending' %}
+<div class="mt-4 {{ card_cls() }}">
+  <h2 class="text-lg font-bold">Pay to lock in your slot</h2>
+  {% if ev.payment_mode == 'in_person' %}
+    <p class="mt-1 text-sm text-slate-700">Your slot is held until <strong>{{ r.hold_until | manila }}</strong> (Manila time). Pay <strong>{{ r.fee | peso }}</strong> <strong>in person</strong> before then and give your reference code <strong class="font-mono">{{ r.ref }}</strong>. The organizer will confirm your entry once you've paid.</p>
+  {% else %}
+    <p class="mt-1 text-sm text-slate-700">Your slot is held until <strong>{{ r.hold_until | manila }}</strong> (Manila time). Pay <strong>{{ r.fee | peso }}</strong> by bank transfer before then and put <strong class="font-mono">{{ r.ref }}</strong> in the payment message. The organizer will confirm your entry once they see it.</p>
+    {% if has_qr %}
+      <img src="{{ url_for('event_qr', event_id=r.event_id) }}" alt="Payment QR code for {{ r.event }}" class="mx-auto mt-4 w-64 max-w-full rounded-lg ring-1 ring-slate-200">
+    {% endif %}
+  {% endif %}
+  {% if ev.payment_note %}
+    <p class="mt-3 whitespace-pre-line rounded-lg bg-slate-50 p-3 text-sm">{{ ev.payment_note }}</p>
+  {% endif %}
+</div>
+{% elif r.status == 'confirmed' %}
+  <p class="mt-4 rounded-2xl bg-court-50 p-5 text-court-900 ring-1 ring-court-100">Your entry is confirmed. See you on court!</p>
+{% elif r.status == 'expired' %}
+  <p class="mt-4 rounded-2xl bg-slate-100 p-5 ring-1 ring-slate-200">The hold ran out before payment was confirmed, so the slot was released. If you already paid, contact the organizer with your reference code.</p>
+{% elif r.status == 'rejected' %}
+  <p class="mt-4 rounded-2xl bg-red-50 p-5 text-red-900 ring-1 ring-red-200">The organizer did not accept this entry. Contact them with your reference code if you have questions.</p>
+{% else %}
+  <p class="mt-4 rounded-2xl bg-slate-100 p-5 ring-1 ring-slate-200">This entry was cancelled.</p>
+{% endif %}
+{% if ev.organizer %}
+<p class="mt-4 text-sm text-slate-700">Questions? Contact <strong>{{ ev.organizer }}</strong>{% if ev.organizer_contact %} at {{ ev.organizer_contact }}{% endif %}.</p>
+{% endif %}
+<p class="mt-4"><a href="{{ url_for('home') }}" class="text-sm font-medium text-court-700 hover:underline">&larr; All events</a></p>
+<p class="mt-2 text-sm text-slate-600">Bookmark this page, or check later at <a class="text-court-700 underline" href="{{ url_for('status') }}">Check my status</a>.</p>
+{% endblock %}

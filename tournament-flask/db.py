@@ -1,12 +1,19 @@
 """Data layer. SQLite locally; set DATABASE_URL (e.g. Supabase Postgres) in production."""
-import os, secrets
+import os, random, secrets
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import (create_engine, MetaData, Table, Column, Integer, String, Text,
                         DateTime, LargeBinary, ForeignKey, select, update, insert, delete, func, or_)
 
+import brackets as bk
+
 DEFAULT_HOLD_HOURS = 24
-GLOBAL_QR = "qr"            # site-wide payment QR, used when an event has none
+QR_PREFIX = "qr"            # payment QR assets are named "qr:<event_id>"
+PAYMENT_MODES = ("bank_transfer", "in_person")  # bank transfer shows the event's QR; in person needs none
 INACTIVE = ("expired", "rejected", "cancelled")  # statuses that don't hold a slot
+STATUSES = ("pending", "confirmed", "rejected", "expired", "cancelled")
+MAX_PENDING_PER_CONTACT = 3  # spam guard: pending entries one email/phone may hold per event
+REF_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L: easy to read out loud
+REF_LENGTH = 8  # 31^8 ≈ 850 billion codes, not guessable
 
 def secret(name, default=None):
     return os.environ.get(name, default)
@@ -21,7 +28,11 @@ events = Table("events", meta,
     Column("event_date", String(50)),
     Column("venue", String(200)),
     Column("hold_hours", Integer, default=DEFAULT_HOLD_HOURS),   # how long a pending registration holds its slot
-    Column("is_open", Integer, default=1))
+    Column("is_open", Integer, default=1),
+    Column("organizer", String(200)),           # person or club running the event
+    Column("organizer_contact", String(200)),   # how teams reach them: phone, email or page link
+    Column("payment_mode", String(20), default="bank_transfer"),  # one of PAYMENT_MODES
+    Column("payment_note", Text))  # bank: account name/number; in person: where and when to pay
 divisions = Table("divisions", meta,
     Column("id", Integer, primary_key=True),
     Column("event_id", ForeignKey("events.id"), nullable=False),
@@ -39,6 +50,26 @@ registrations = Table("registrations", meta,
     Column("status", String(20), default="pending"),  # pending|confirmed|rejected|expired|cancelled
     Column("created_at", DateTime), Column("hold_until", DateTime),
     Column("admin_note", Text))
+# Brackets are optional: a division has one only if the organizer draws it.
+# New tables, so create_all adds them to an existing pikol.db without touching the others.
+brackets = Table("brackets", meta,
+    Column("id", Integer, primary_key=True),
+    Column("division_id", ForeignKey("divisions.id"), nullable=False, unique=True),
+    Column("format", String(20), nullable=False),     # one of brackets.FORMATS
+    Column("size", Integer, nullable=False),          # first-round slots (power of two)
+    Column("created_at", DateTime))
+matches = Table("matches", meta,
+    Column("id", Integer, primary_key=True),
+    Column("bracket_id", ForeignKey("brackets.id"), nullable=False, index=True),
+    Column("side", String(1), nullable=False),        # W winners/main, L losers, F grand final
+    Column("round", Integer, nullable=False), Column("pos", Integer, nullable=False),
+    Column("num", Integer),                           # match number shown to players; None for byes
+    Column("src1_id", Integer), Column("src1_kind", String(1)),  # feeding match and W/L, or None
+    Column("src2_id", Integer), Column("src2_kind", String(1)),  # for a draw slot
+    Column("team1_id", Integer), Column("team2_id", Integer),    # registrations.id; worked out
+    Column("winner_id", Integer),                     # recorded result (or the team through a bye)
+    Column("score", String(60)),                      # free text, e.g. "11-7, 9-11, 11-5"
+    Column("state", String(10)))                      # brackets.WAITING / READY / DONE / BYE / SKIPPED
 assets = Table("assets", meta,
     Column("name", String(50), primary_key=True), Column("data", LargeBinary))
 
@@ -53,6 +84,11 @@ def engine():
         meta.create_all(_engine)
     return _engine
 
+def _row(conn, table, row_id):
+    """One row of `table` by primary key as a dict, or None."""
+    r = conn.execute(select(table).where(table.c.id == row_id)).mappings().first()
+    return dict(r) if r else None
+
 def _expire(conn):
     conn.execute(update(registrations)
                  .where(registrations.c.status == "pending", registrations.c.hold_until < now())
@@ -64,13 +100,37 @@ def _taken(conn, division_id):
         registrations.c.status.in_(["pending", "confirmed"]))).scalar()
 
 # ---- events / divisions ----
-def add_event(name, date, venue, hold_hours=DEFAULT_HOLD_HOURS):
+def add_event(name, date, venue, hold_hours=DEFAULT_HOLD_HOURS, payment_note=None,
+              organizer=None, organizer_contact=None, payment_mode="bank_transfer"):
+    """Returns the new event's id."""
+    if payment_mode not in PAYMENT_MODES:
+        raise ValueError(f"payment_mode must be one of {PAYMENT_MODES}")
     with engine().begin() as c:
-        c.execute(insert(events).values(name=name, event_date=date, venue=venue,
-                                        hold_hours=hold_hours or DEFAULT_HOLD_HOURS, is_open=1))
+        res = c.execute(insert(events).values(name=name, event_date=date, venue=venue,
+                                              hold_hours=hold_hours or DEFAULT_HOLD_HOURS, is_open=1,
+                                              payment_note=payment_note, organizer=organizer,
+                                              organizer_contact=organizer_contact,
+                                              payment_mode=payment_mode))
+        return res.inserted_primary_key[0]
+
+def new_ref():
+    return "PK-" + "".join(secrets.choice(REF_ALPHABET) for _ in range(REF_LENGTH))
+
+def get_event(event_id):
+    with engine().connect() as c:
+        return _row(c, events, event_id)
+
+def get_division(div_id):
+    with engine().connect() as c:
+        return _row(c, divisions, div_id)
 
 def set_event(event_id, **vals):
+    """Switching an event to in-person payment deletes its QR."""
+    if "payment_mode" in vals and vals["payment_mode"] not in PAYMENT_MODES:
+        raise ValueError(f"payment_mode must be one of {PAYMENT_MODES}")
     with engine().begin() as c:
+        if vals.get("payment_mode") == "in_person":
+            c.execute(delete(assets).where(assets.c.name == _event_qr_name(event_id)))
         c.execute(update(events).where(events.c.id == event_id).values(**vals))
 
 def add_division(event_id, name, fmt, cap, fee):
@@ -100,7 +160,7 @@ def list_divisions(event_id):
 
 # ---- registrations ----
 def _check_cap(c, division_id, msg):
-    dv = c.execute(select(divisions).where(divisions.c.id == division_id)).mappings().first()
+    dv = _row(c, divisions, division_id)
     if _taken(c, division_id) >= dv["cap"]:
         return msg
     return None
@@ -120,8 +180,8 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
         return None, "Please enter a contact phone number."
     with engine().begin() as c:
         _expire(c)
-        ev = c.execute(select(events).where(events.c.id == event_id)).mappings().first()
-        dv = c.execute(select(divisions).where(divisions.c.id == division_id)).mappings().first()
+        ev = _row(c, events, event_id)
+        dv = _row(c, divisions, division_id)
         if not ev or not dv or not ev["is_open"]:
             return None, "Registration is closed for this event."
         if dv["event_id"] != ev["id"]:
@@ -132,7 +192,14 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
             p2_name = None
         if _taken(c, division_id) >= dv["cap"]:
             return None, "Sorry, this division just filled up."
-        ref = "PK-" + secrets.token_hex(3).upper()
+        same_contact = c.execute(select(func.count()).select_from(registrations).where(
+            registrations.c.event_id == event_id, registrations.c.status == "pending",
+            or_(func.lower(registrations.c.contact_email) == contact_email.lower(),
+                registrations.c.contact_phone == contact_phone))).scalar()
+        if same_contact >= MAX_PENDING_PER_CONTACT:
+            return None, ("This contact already has several unpaid entries for this event. "
+                          "Please pay for those first, or contact the organizer.")
+        ref = new_ref()
         c.execute(insert(registrations).values(
             ref=ref, event_id=event_id, division_id=division_id,
             p1_name=p1_name, p2_name=p2_name,
@@ -142,13 +209,16 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
         return ref, None
 
 def get_by_ref(ref):
+    ref = (ref or "").strip().upper()
+    if not ref or len(ref) > 20:
+        return None
     with engine().begin() as c:
         _expire(c)
         r = c.execute(select(registrations, divisions.c.name.label("division"),
                              divisions.c.fee, events.c.name.label("event"))
                       .join(divisions, divisions.c.id == registrations.c.division_id)
                       .join(events, events.c.id == registrations.c.event_id)
-                      .where(registrations.c.ref == ref.strip().upper())).mappings().first()
+                      .where(registrations.c.ref == ref)).mappings().first()
         return dict(r) if r else None
 
 def list_registrations(event_id):
@@ -160,12 +230,25 @@ def list_registrations(event_id):
                          .order_by(registrations.c.created_at)).mappings()
         return [dict(r) for r in rows]
 
+def status_counts():
+    """{event_id: {status: count}} for all events, in one query."""
+    with engine().begin() as c:
+        _expire(c)
+        out = {}
+        for ev_id, status, n in c.execute(
+                select(registrations.c.event_id, registrations.c.status, func.count())
+                .group_by(registrations.c.event_id, registrations.c.status)):
+            out.setdefault(ev_id, {})[status] = n
+        return out
+
 def set_status(reg_id, status, note=None):
     """Returns an error string or None.
     Moving an expired/rejected/cancelled entry back to pending or confirmed re-checks the cap."""
+    if status not in STATUSES:
+        return "Unknown status."
     with engine().begin() as c:
         _expire(c)
-        r = c.execute(select(registrations).where(registrations.c.id == reg_id)).mappings().first()
+        r = _row(c, registrations, reg_id)
         if not r:
             return "Registration not found."
         if status in ("pending", "confirmed") and r["status"] in INACTIVE:
@@ -184,7 +267,7 @@ def extend_hold(reg_id, hours):
     Reviving re-checks the cap. Confirmed entries are left alone. Returns an error string or None."""
     with engine().begin() as c:
         _expire(c)
-        r = c.execute(select(registrations).where(registrations.c.id == reg_id)).mappings().first()
+        r = _row(c, registrations, reg_id)
         if not r:
             return "Registration not found."
         if r["status"] == "confirmed":
@@ -199,7 +282,8 @@ def extend_hold(reg_id, hours):
     return None
 
 # ---- assets (payment QR) ----
-# Each event can have its own QR (asset "qr:<event_id>"); the global "qr" asset is the fallback.
+# Each bank-transfer event has its own QR (asset "qr:<event_id>"). There is no site-wide QR:
+# events can be run by different organizers, so one shared QR would send money to the wrong person.
 def save_asset(name, data):
     with engine().begin() as c:
         c.execute(delete(assets).where(assets.c.name == name))
@@ -211,16 +295,191 @@ def get_asset(name):
         return bytes(r[0]) if r else None
 
 def _event_qr_name(event_id):
-    return f"{GLOBAL_QR}:{int(event_id)}"
+    return f"{QR_PREFIX}:{int(event_id)}"
 
 def save_event_qr(event_id, data):
     save_asset(_event_qr_name(event_id), data)
 
 def delete_event_qr(event_id):
-    """Remove an event's own QR so it falls back to the site-wide one."""
     with engine().begin() as c:
         c.execute(delete(assets).where(assets.c.name == _event_qr_name(event_id)))
 
+def has_event_qr(event_id):
+    """True if the event has a QR, without loading the image bytes."""
+    with engine().connect() as c:
+        return c.execute(select(assets.c.name).where(assets.c.name == _event_qr_name(event_id))).first() is not None
+
 def get_event_qr(event_id):
-    """The event's own payment QR, else the site-wide QR, else None."""
-    return get_asset(_event_qr_name(event_id)) or get_asset(GLOBAL_QR)
+    """The event's payment QR, or None. In-person events never have one."""
+    return get_asset(_event_qr_name(event_id))
+
+
+# ---- brackets ----
+def team_name(r):
+    return r["p1_name"] + (f" & {r['p2_name']}" if r.get("p2_name") else "")
+
+def confirmed_teams(division_id):
+    """Confirmed entries of a division, oldest first. These are the teams a bracket can use."""
+    with engine().begin() as c:
+        _expire(c)
+        rows = c.execute(select(registrations.c.id, registrations.c.p1_name, registrations.c.p2_name)
+                         .where(registrations.c.division_id == division_id,
+                                registrations.c.status == "confirmed")
+                         .order_by(registrations.c.created_at, registrations.c.id)).mappings()
+        return [dict(r, name=team_name(r)) for r in rows]
+
+def bracket_formats(event_id):
+    """{division_id: format} for the divisions of an event that have a bracket."""
+    with engine().connect() as c:
+        return dict(c.execute(select(brackets.c.division_id, brackets.c.format)
+                              .join(divisions, divisions.c.id == brackets.c.division_id)
+                              .where(divisions.c.event_id == event_id)).all())
+
+def _as_bk(m):
+    """A matches row in the shape brackets.resolve() wants."""
+    key = (m["side"], m["round"], m["pos"])
+    return {"id": m["id"], "key": key, "side": m["side"], "round": m["round"], "pos": m["pos"],
+            "src1": None, "src2": None, "team1": m["team1_id"], "team2": m["team2_id"],
+            "winner": m["winner_id"], "num": m["num"], "score": m["score"], "state": m["state"],
+            "_src": ((m["src1_id"], m["src1_kind"]), (m["src2_id"], m["src2_kind"]))}
+
+def _load(c, bracket_id):
+    rows = [dict(r) for r in c.execute(select(matches).where(matches.c.bracket_id == bracket_id)
+                                       .order_by(matches.c.id)).mappings()]
+    ms = [_as_bk(r) for r in rows]
+    key_of = {m["id"]: m["key"] for m in ms}
+    for m in ms:
+        for i, (sid, kind) in enumerate(m.pop("_src"), start=1):
+            m[f"src{i}"] = (key_of[sid], kind) if sid else None
+        m["_saved"] = (m["team1"], m["team2"], m["winner"], m["state"], m["score"])  # as stored
+    return ms
+
+def _resolve_and_save(c, bracket_id, ms):
+    """Work out every match from the draw and the recorded results, and save what changed."""
+    champion = bk.resolve(ms)
+    for m in ms:
+        if m["state"] != bk.DONE:
+            m["score"] = None
+        if (m["team1"], m["team2"], m["winner"], m["state"], m["score"]) != m["_saved"]:
+            c.execute(update(matches).where(matches.c.id == m["id"]).values(
+                team1_id=m["team1"], team2_id=m["team2"], winner_id=m["winner"],
+                state=m["state"], score=m["score"]))
+    return champion
+
+def create_bracket(division_id, fmt, team_ids=None, shuffle=False):
+    """Draw a bracket for a division from its confirmed teams. `team_ids` is the seeding,
+    best first (default: registration order); `shuffle` makes it a random draw.
+    Returns (bracket_id, None) or (None, error message)."""
+    if fmt not in bk.FORMATS:
+        return None, "Choose a bracket format."
+    confirmed = [t["id"] for t in confirmed_teams(division_id)]
+    team_ids = list(confirmed if team_ids is None else team_ids)
+    if len(set(team_ids)) != len(team_ids) or set(team_ids) - set(confirmed):
+        return None, "Only confirmed teams of this division can be in the bracket, once each."
+    if len(team_ids) < bk.MIN_TEAMS[fmt]:
+        return None, f"{bk.FORMATS[fmt]} needs at least {bk.MIN_TEAMS[fmt]} confirmed teams."
+    if len(team_ids) > bk.MAX_TEAMS:
+        return None, f"A bracket can have at most {bk.MAX_TEAMS} teams."
+    if shuffle:
+        random.SystemRandom().shuffle(team_ids)
+    plan = bk.build(fmt, team_ids)
+    with engine().begin() as c:
+        if c.execute(select(brackets.c.id).where(brackets.c.division_id == division_id)).first():
+            return None, "This division already has a bracket. Delete it first to draw again."
+        bid = c.execute(insert(brackets).values(division_id=division_id, format=fmt,
+                                                size=bk.bracket_size(len(team_ids)),
+                                                created_at=now())).inserted_primary_key[0]
+        ids = {}
+        for m in plan:
+            vals = {"bracket_id": bid, "side": m["side"], "round": m["round"], "pos": m["pos"],
+                    "team1_id": m["team1"], "team2_id": m["team2"]}
+            for i in (1, 2):
+                src = m[f"src{i}"]
+                if src:
+                    vals[f"src{i}_id"], vals[f"src{i}_kind"] = ids[src[0]], src[1]
+            ids[m["key"]] = c.execute(insert(matches).values(**vals)).inserted_primary_key[0]
+        ms = _load(c, bid)
+        _resolve_and_save(c, bid, ms)
+        for key, num in bk.number(ms).items():
+            c.execute(update(matches).where(matches.c.id == ids[key]).values(num=num))
+        return bid, None
+
+def get_bracket(division_id):
+    """The division's bracket, or None: {id, format, size, created_at, matches, teams, champion}.
+    `teams` maps registration id to the team's display name (names only, never contacts)."""
+    with engine().begin() as c:
+        b = c.execute(select(brackets).where(brackets.c.division_id == division_id)).mappings().first()
+        if not b:
+            return None
+        b = dict(b)
+        ms = _load(c, b["id"])
+        champion = bk.resolve(ms)
+        ids = {t for m in ms for t in (m["team1"], m["team2"]) if t}
+        ids |= {t for m in ms for t in [m["winner"]] if t}
+        rows = c.execute(select(registrations.c.id, registrations.c.p1_name, registrations.c.p2_name)
+                         .where(registrations.c.id.in_(ids))).mappings() if ids else []
+        teams = {r["id"]: team_name(r) for r in rows}
+        num_of = {m["key"]: m["num"] for m in ms}
+        for m in ms:
+            for i in (1, 2):
+                src = m[f"src{i}"]
+                m[f"from{i}"] = (src[1], num_of.get(src[0])) if src else None
+        b.update(matches=ms, teams=teams, champion=champion)
+        return b
+
+def delete_bracket(division_id):
+    with engine().begin() as c:
+        b = c.execute(select(brackets.c.id).where(brackets.c.division_id == division_id)).first()
+        if b:
+            c.execute(delete(matches).where(matches.c.bracket_id == b[0]))
+            c.execute(delete(brackets).where(brackets.c.id == b[0]))
+
+def _match_in(c, division_id, match_id):
+    """(bracket id, resolved matches, the match) if the match belongs to the division's bracket."""
+    b = c.execute(select(brackets.c.id).where(brackets.c.division_id == division_id)).first()
+    if not b:
+        return None, None, None
+    ms = _load(c, b[0])
+    bk.resolve(ms)
+    m = next((x for x in ms if x["id"] == match_id), None)
+    return b[0], ms, m
+
+def _later_result(ms, m):
+    """True if a match fed by `m` already has a recorded result."""
+    return any(x["state"] == bk.DONE and any(s and s[0] == m["key"] for s in (x["src1"], x["src2"]))
+               for x in ms)
+
+def record_result(division_id, match_id, winner_slot, score=None):
+    """Record who won (slot 1 or 2) and an optional score. winner_slot None keeps the
+    recorded winner and only changes the score. Returns an error string or None."""
+    score = (score or "").strip()[:60] or None
+    with engine().begin() as c:
+        bid, ms, m = _match_in(c, division_id, match_id)
+        if not m:
+            return "Match not found."
+        if m["state"] not in (bk.READY, bk.DONE):
+            return "This match can't take a result yet."
+        if winner_slot is None and m["state"] == bk.DONE:  # only the score changes
+            winner_slot = 1 if m["winner"] == m["team1"] else 2
+        if winner_slot not in (1, 2):
+            return "Tap the team that won."
+        winner = m[f"team{winner_slot}"]
+        if m["state"] == bk.DONE and winner != m["winner"] and _later_result(ms, m):
+            return "A later match already has a result. Clear that one first."
+        m["winner"], m["score"] = winner, score
+        _resolve_and_save(c, bid, ms)
+    return None
+
+def clear_result(division_id, match_id):
+    """Undo a result. Refused while a later match fed by this one has a result."""
+    with engine().begin() as c:
+        bid, ms, m = _match_in(c, division_id, match_id)
+        if not m:
+            return "Match not found."
+        if m["state"] != bk.DONE:
+            return "This match has no result to clear."
+        if _later_result(ms, m):
+            return "A later match already has a result. Clear that one first."
+        m["winner"] = m["score"] = None
+        _resolve_and_save(c, bid, ms)
+    return None

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, input_cls, btn_cls, card_cls with context %}
+{% from "_bracket.html" import bracket with context %}
+{% block title %}{{ dv.name }} bracket · Admin · Pikol Bacolod Events{% endblock %}
+{% block width %}{{ 'max-w-6xl' if b else 'max-w-3xl' }}{% endblock %}
+{% block content %}
+<a href="{{ url_for('admin_event', event_id=ev.id) }}#divisions" class="text-sm text-court-700 hover:underline">&larr; {{ ev.name }}</a>
+<div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+  <div>
+    <h1 class="text-2xl font-extrabold tracking-tight">{{ dv.name }} bracket</h1>
+    <p class="text-sm text-slate-600">{{ bracket_labels.get(b.format, 'No bracket yet') if b else 'No bracket yet' }}</p>
+  </div>
+  {% if b %}<a href="{{ url_for('bracket_page', event_id=ev.id, div_id=dv.id) }}" class="{{ btn_cls('secondary') }}" target="_blank">Public bracket</a>{% endif %}
+</div>
+
+{% if b %}
+  <p class="mt-3 text-sm text-slate-600">Tap the team that won to record a result. Add the score first if you like. To fix a result, tap the other team, or <strong>Clear</strong> it (clear later matches first).</p>
+  {{ bracket(b, sections, True) }}
+
+  <section class="mt-8 {{ card_cls() }}">
+    <h2 class="text-lg font-bold">Start over</h2>
+    <p class="mt-1 text-sm text-slate-600">Deleting the bracket removes every result in it. Teams and registrations are not touched.</p>
+    <form method="post" action="{{ url_for('admin_delete_bracket', div_id=dv.id) }}" class="mt-3 flex flex-wrap items-center gap-3">
+      {{ csrf() }}
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="confirm" value="1" class="h-4 w-4"> Yes, delete this bracket</label>
+      <button class="{{ btn_cls('danger') }}">Delete bracket</button>
+    </form>
+  </section>
+{% else %}
+  <section class="mt-4 {{ card_cls() }}">
+    <h2 class="text-lg font-bold">Draw the bracket</h2>
+    <p class="mt-1 text-sm text-slate-600">Brackets are optional. Only <strong>confirmed</strong> teams go in, so confirm payments first. Teams who register later won't be added.</p>
+    {% if teams|length < 2 %}
+      <p class="mt-3 rounded-lg bg-slate-100 px-4 py-3 text-sm">This division has {{ teams|length }} confirmed {{ 'team' if teams|length == 1 else 'teams' }}. You need at least 2 for single elimination and 3 for double elimination.</p>
+    {% else %}
+    <form method="post" action="{{ url_for('admin_create_bracket', div_id=dv.id) }}" class="mt-4 space-y-4">
+      {{ csrf() }}
+      <fieldset>
+        <legend class="text-sm font-medium">Format</legend>
+        <div class="mt-1 flex flex-wrap gap-3">
+          {% for value, label in bracket_labels.items() %}
+          <label class="flex items-center gap-2 rounded-lg bg-paper px-3 py-2 text-sm ring-1 ring-slate-300">
+            <input type="radio" name="format" value="{{ value }}" {{ 'checked' if loop.first }} class="h-4 w-4"> {{ label }}
+          </label>
+          {% endfor %}
+        </div>
+        <p class="mt-1 text-xs text-slate-500">Single elimination: lose once and you're out. Double elimination: teams drop to a losers bracket after their first loss and are out after their second.</p>
+      </fieldset>
+      <fieldset>
+        <legend class="text-sm font-medium">Seeding ({{ teams|length }} confirmed teams)</legend>
+        <p class="text-xs text-slate-500">Seed 1 is the strongest team. Top seeds are kept apart and get the byes when the number of teams isn't 4, 8, 16 and so on.</p>
+        <ol class="mt-2 divide-y divide-slate-200 rounded-lg ring-1 ring-slate-200">
+          {% for t in teams %}
+          <li class="flex items-center gap-3 px-3 py-2">
+            <input name="seed_{{ t.id }}" type="number" min="1" max="{{ teams|length }}" value="{{ loop.index }}" aria-label="Seed for {{ t.name }}" class="w-16 rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
+            <span class="text-sm">{{ t.name }}</span>
+          </li>
+          {% endfor %}
+        </ol>
+      </fieldset>
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="shuffle" value="1" class="h-4 w-4"> Random draw instead (ignore the seed numbers)</label>
+      <button class="{{ btn_cls() }}">Draw bracket</button>
+    </form>
+    {% endif %}
+  </section>
+{% endif %}
+{% endblock %}
