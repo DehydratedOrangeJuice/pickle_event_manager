@@ -1,0 +1,226 @@
+"""Data layer. SQLite locally; set DATABASE_URL (e.g. Supabase Postgres) in production."""
+import os, secrets
+from datetime import datetime, timedelta, timezone
+from sqlalchemy import (create_engine, MetaData, Table, Column, Integer, String, Text,
+                        DateTime, LargeBinary, ForeignKey, select, update, insert, delete, func, or_)
+
+DEFAULT_HOLD_HOURS = 24
+GLOBAL_QR = "qr"            # site-wide payment QR, used when an event has none
+INACTIVE = ("expired", "rejected", "cancelled")  # statuses that don't hold a slot
+
+def secret(name, default=None):
+    return os.environ.get(name, default)
+
+def now():  # naive UTC
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+meta = MetaData()
+events = Table("events", meta,
+    Column("id", Integer, primary_key=True),
+    Column("name", String(200), nullable=False),
+    Column("event_date", String(50)),
+    Column("venue", String(200)),
+    Column("hold_hours", Integer, default=DEFAULT_HOLD_HOURS),   # how long a pending registration holds its slot
+    Column("is_open", Integer, default=1))
+divisions = Table("divisions", meta,
+    Column("id", Integer, primary_key=True),
+    Column("event_id", ForeignKey("events.id"), nullable=False),
+    Column("name", String(200), nullable=False),
+    Column("format", String(20), default="doubles"),  # doubles | singles
+    Column("cap", Integer, default=16),                # max teams/players
+    Column("fee", Integer, default=0))                 # display only
+registrations = Table("registrations", meta,
+    Column("id", Integer, primary_key=True),
+    Column("ref", String(20), unique=True, nullable=False),
+    Column("event_id", ForeignKey("events.id"), nullable=False),
+    Column("division_id", ForeignKey("divisions.id"), nullable=False),
+    Column("p1_name", String(200)), Column("p2_name", String(200)),  # p2 empty for singles
+    Column("contact_email", String(200)), Column("contact_phone", String(50)),  # one team contact
+    Column("status", String(20), default="pending"),  # pending|confirmed|rejected|expired|cancelled
+    Column("created_at", DateTime), Column("hold_until", DateTime),
+    Column("admin_note", Text))
+assets = Table("assets", meta,
+    Column("name", String(50), primary_key=True), Column("data", LargeBinary))
+
+_engine = None
+def engine():
+    global _engine
+    if _engine is None:
+        url = secret("DATABASE_URL", "sqlite:///pikol.db")
+        if url.startswith("postgres://"):
+            url = url.replace("postgres://", "postgresql://", 1)
+        _engine = create_engine(url, pool_pre_ping=True)
+        meta.create_all(_engine)
+    return _engine
+
+def _expire(conn):
+    conn.execute(update(registrations)
+                 .where(registrations.c.status == "pending", registrations.c.hold_until < now())
+                 .values(status="expired"))
+
+def _taken(conn, division_id):
+    return conn.execute(select(func.count()).select_from(registrations).where(
+        registrations.c.division_id == division_id,
+        registrations.c.status.in_(["pending", "confirmed"]))).scalar()
+
+# ---- events / divisions ----
+def add_event(name, date, venue, hold_hours=DEFAULT_HOLD_HOURS):
+    with engine().begin() as c:
+        c.execute(insert(events).values(name=name, event_date=date, venue=venue,
+                                        hold_hours=hold_hours or DEFAULT_HOLD_HOURS, is_open=1))
+
+def set_event(event_id, **vals):
+    with engine().begin() as c:
+        c.execute(update(events).where(events.c.id == event_id).values(**vals))
+
+def add_division(event_id, name, fmt, cap, fee):
+    with engine().begin() as c:
+        c.execute(insert(divisions).values(event_id=event_id, name=name, format=fmt, cap=cap, fee=fee))
+
+def set_division(div_id, **vals):
+    with engine().begin() as c:
+        c.execute(update(divisions).where(divisions.c.id == div_id).values(**vals))
+
+def list_events(open_only=False):
+    q = select(events).order_by(events.c.id.desc())
+    if open_only:
+        q = q.where(events.c.is_open == 1)
+    with engine().connect() as c:
+        return [dict(r) for r in c.execute(q).mappings()]
+
+def list_divisions(event_id):
+    with engine().begin() as c:
+        _expire(c)
+        rows = [dict(r) for r in c.execute(
+            select(divisions).where(divisions.c.event_id == event_id).order_by(divisions.c.id)).mappings()]
+        for r in rows:
+            r["taken"] = _taken(c, r["id"])
+            r["left"] = max(r["cap"] - r["taken"], 0)
+        return rows
+
+# ---- registrations ----
+def _check_cap(c, division_id, msg):
+    dv = c.execute(select(divisions).where(divisions.c.id == division_id)).mappings().first()
+    if _taken(c, division_id) >= dv["cap"]:
+        return msg
+    return None
+
+def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_name=None):
+    """One team contact (email + phone) per registration; other players give names only.
+    Returns (ref, None) on success or (None, error message)."""
+    p1_name = (p1_name or "").strip()
+    p2_name = (p2_name or "").strip() or None
+    contact_email = (contact_email or "").strip()
+    contact_phone = (contact_phone or "").strip()
+    if not p1_name:
+        return None, "Please enter the player's name."
+    if not contact_email or "@" not in contact_email:
+        return None, "Please enter a valid contact email."
+    if not contact_phone:
+        return None, "Please enter a contact phone number."
+    with engine().begin() as c:
+        _expire(c)
+        ev = c.execute(select(events).where(events.c.id == event_id)).mappings().first()
+        dv = c.execute(select(divisions).where(divisions.c.id == division_id)).mappings().first()
+        if not ev or not dv or not ev["is_open"]:
+            return None, "Registration is closed for this event."
+        if dv["event_id"] != ev["id"]:
+            return None, "That division is not part of this event."
+        if dv["format"] == "doubles" and not p2_name:
+            return None, "Doubles needs a partner's name."
+        if dv["format"] == "singles":
+            p2_name = None
+        if _taken(c, division_id) >= dv["cap"]:
+            return None, "Sorry, this division just filled up."
+        ref = "PK-" + secrets.token_hex(3).upper()
+        c.execute(insert(registrations).values(
+            ref=ref, event_id=event_id, division_id=division_id,
+            p1_name=p1_name, p2_name=p2_name,
+            contact_email=contact_email, contact_phone=contact_phone,
+            status="pending", created_at=now(),
+            hold_until=now() + timedelta(hours=ev["hold_hours"] or DEFAULT_HOLD_HOURS)))
+        return ref, None
+
+def get_by_ref(ref):
+    with engine().begin() as c:
+        _expire(c)
+        r = c.execute(select(registrations, divisions.c.name.label("division"),
+                             divisions.c.fee, events.c.name.label("event"))
+                      .join(divisions, divisions.c.id == registrations.c.division_id)
+                      .join(events, events.c.id == registrations.c.event_id)
+                      .where(registrations.c.ref == ref.strip().upper())).mappings().first()
+        return dict(r) if r else None
+
+def list_registrations(event_id):
+    with engine().begin() as c:
+        _expire(c)
+        rows = c.execute(select(registrations, divisions.c.name.label("division"))
+                         .join(divisions, divisions.c.id == registrations.c.division_id)
+                         .where(registrations.c.event_id == event_id)
+                         .order_by(registrations.c.created_at)).mappings()
+        return [dict(r) for r in rows]
+
+def set_status(reg_id, status, note=None):
+    """Returns an error string or None.
+    Moving an expired/rejected/cancelled entry back to pending or confirmed re-checks the cap."""
+    with engine().begin() as c:
+        _expire(c)
+        r = c.execute(select(registrations).where(registrations.c.id == reg_id)).mappings().first()
+        if not r:
+            return "Registration not found."
+        if status in ("pending", "confirmed") and r["status"] in INACTIVE:
+            err = _check_cap(c, r["division_id"],
+                             "Division is full; raise the cap or reject someone first.")
+            if err:
+                return err
+        vals = {"status": status}
+        if note is not None:
+            vals["admin_note"] = note
+        c.execute(update(registrations).where(registrations.c.id == reg_id).values(**vals))
+    return None
+
+def extend_hold(reg_id, hours):
+    """Give a pending entry more time, or revive an expired/rejected/cancelled one as pending.
+    Reviving re-checks the cap. Confirmed entries are left alone. Returns an error string or None."""
+    with engine().begin() as c:
+        _expire(c)
+        r = c.execute(select(registrations).where(registrations.c.id == reg_id)).mappings().first()
+        if not r:
+            return "Registration not found."
+        if r["status"] == "confirmed":
+            return "Already confirmed; no hold to extend."
+        if r["status"] in INACTIVE:
+            err = _check_cap(c, r["division_id"],
+                             f"Division is full; can't revive a {r['status']} entry.")
+            if err:
+                return err
+        c.execute(update(registrations).where(registrations.c.id == reg_id)
+                  .values(status="pending", hold_until=now() + timedelta(hours=hours)))
+    return None
+
+# ---- assets (payment QR) ----
+# Each event can have its own QR (asset "qr:<event_id>"); the global "qr" asset is the fallback.
+def save_asset(name, data):
+    with engine().begin() as c:
+        c.execute(delete(assets).where(assets.c.name == name))
+        c.execute(insert(assets).values(name=name, data=data))
+
+def get_asset(name):
+    with engine().connect() as c:
+        r = c.execute(select(assets.c.data).where(assets.c.name == name)).first()
+        return bytes(r[0]) if r else None
+
+def _event_qr_name(event_id):
+    return f"{GLOBAL_QR}:{int(event_id)}"
+
+def save_event_qr(event_id, data):
+    save_asset(_event_qr_name(event_id), data)
+
+def delete_event_qr(event_id):
+    """Remove an event's own QR so it falls back to the site-wide one."""
+    with engine().begin() as c:
+        c.execute(delete(assets).where(assets.c.name == _event_qr_name(event_id)))
+
+def get_event_qr(event_id):
+    """The event's own payment QR, else the site-wide QR, else None."""
+    return get_asset(_event_qr_name(event_id)) or get_asset(GLOBAL_QR)

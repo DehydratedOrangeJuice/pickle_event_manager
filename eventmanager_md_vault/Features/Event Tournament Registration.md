@@ -1,0 +1,3 @@
+- People should be able to register in events and their slot would be held pending until the admin or the person in charge of that event approves or rejects their entry. 
+- Registration for the event should return a reference number so that the team/person registering can check back with their registration
+- A pending entry holds its slot for 24 hours by default (set per event). If it isn't confirmed by then, it expires and the slot opens up again.

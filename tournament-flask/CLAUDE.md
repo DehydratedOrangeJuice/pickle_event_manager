@@ -1,0 +1,76 @@
+# Pikol Event Manager (Flask)
+
+Registration and (later) brackets for local pickleball events run by Lloyd.
+A team registers for a division; the organizer confirms or rejects each entry by hand.
+Payments are handled OUTSIDE the app (bank transfer / over the counter). The app only shows the event's payment QR.
+
+Product notes live in `../eventmanager_md_vault/`; the settled decisions are summarised in `../CLAUDE.md`.
+If this file and the vault disagree, ask Lloyd, then update both.
+
+## Stack
+- Python 3, Flask (app factory in `app.py`), Jinja templates in `templates/`, static files in `static/`
+- Styling: Tailwind via CDN, mobile-first. Brand details live in `docs/KICKOFF.md`
+- Data layer: `db.py` (SQLAlchemy Core). SQLite locally, Postgres (Neon or Supabase) in production via `DATABASE_URL`
+- Hosting target: Render (gunicorn), database on Neon/Supabase free tier
+- Tests: pytest (`tests/`)
+
+## Commands (Windows PowerShell)
+```
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env        # then edit values
+flask --app app run --debug   # http://127.0.0.1:5000
+py -m pytest                  # run after EVERY change to db.py or business rules
+py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
+```
+
+## Business rules (do not break)
+- A new registration is `pending` and holds a slot until `hold_until` (per-event `hold_hours`, default **24**).
+- Statuses: `pending`, `confirmed`, `rejected`, `expired`, `cancelled`.
+- Slots taken = `confirmed` + non-expired `pending`. Each division has a `cap`.
+- Expired holds flip to `expired` and free their slot. Rejecting also frees a slot.
+- Confirming, extending or reviving an `expired`/`rejected`/`cancelled` entry must re-check the cap.
+- Divisions are `singles` (one player) or `doubles` (two players). Mostly doubles.
+- Each registration has ONE team contact: `contact_email` and `contact_phone` (separate, both required). Other players give names only.
+- Each event has its own payment QR. If an event has none, fall back to the site-wide QR.
+- After registering, show: reference code, fee, hold deadline, the event's payment QR, and a link to the status page.
+- The public status page shows player names and status only. NEVER show email or phone publicly.
+- No proof-of-payment uploads and no payment processing.
+- One shared admin login (password from env). No per-event admins yet.
+- Times are stored as naive UTC and displayed in Asia/Manila.
+
+## Data layer notes
+- Agreed db.py changes done 2026-12-19: `contact_email` / `contact_phone`, 24h hold default, per-event QR (`save_event_qr` / `get_event_qr` / `delete_event_qr`, asset `qr:<event_id>`, falls back to the global `qr` asset), cap re-check when reviving expired/rejected/cancelled entries (`extend_hold` and `set_status`), env-only `secret()`.
+- `register(event_id, division_id, p1_name, contact_email, contact_phone, p2_name=None)`. Doubles requires `p2_name`.
+- No migrations: `create_all` won't change existing tables. Delete a local `pikol.db` made before 2026-12-19.
+
+## Security requirements (checklist, implement before launch)
+- [ ] CSRF protection on all forms
+- [ ] Spam protection on the public form (honeypot field + limit pending entries per contact phone/email)
+- [ ] Admin login: constant-time password compare, delay/lockout after failed attempts, Flask session with `SECRET_KEY`
+- [ ] Longer, non-guessable reference codes (today `PK-` + 6 hex chars)
+- [ ] CSV export must neutralise spreadsheet formulas (prefix cells starting with = + - @ with a quote)
+- [ ] Privacy notice + consent checkbox (Philippine Data Privacy Act)
+- [ ] Validate and size-limit QR uploads (images only)
+- [ ] Secrets only via environment variables, never in code or git
+
+## Conventions
+- Keep `db.py` as the only place that touches the database. Routes call its functions.
+- Ask before adding a new dependency.
+- Make small changes and run `py -m pytest` before saying something is done.
+- Never commit `.env` or any `*.db` file. Never touch production data.
+- Don't start brackets until registration and admin are finished; build them on a separate branch.
+
+## Roadmap
+1. ~~`db.py` changes~~ (done 2026-12-19)
+2. Public pages (event, register, confirmation, status)
+3. Admin (login, confirm/reject/extend, events/divisions/caps, per-event QR upload, CSV)
+4. Security checklist above
+5. Render deployment config (gunicorn start command, env vars)
+6. Brackets, optional per event, in this order: single elimination, double elimination, round robin, double round robin
+7. Later: email the reference code to the team contact (needs a mail service; ask first)
+8. Stretch: league play (teams with a min/max player count, schedule, results, standings); per-event admins
+
+## Reference
+`../pikol-registration/` (Streamlit v1, not in this upload) is only a reference for behavior. `db.py` is carried over from it.

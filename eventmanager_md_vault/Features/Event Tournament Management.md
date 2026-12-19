@@ -1,0 +1,13 @@
+- Admins, or elevated users; should be able to create and edit their events.
+	- Decided 2026-12-19: one shared admin login for now; per-event admins may come later.
+- Events should include divisions (type of game) that can accept different amounts of players registered per team. 
+	- Doubles would take 2 people per team, as such a slot for a doubles bracket means two players.
+	- Singles is straightforward 1 slot is 1 person
+	- (stretch goal) League: would require more than two people per team. An example would be being able to set the minimum at 6 and the maximum entry to 10, as such it would require the system to be able to accept a registration of varying numbers within a range.
+	- Decided 2026-12-19: singles and doubles only for now; min/max team size is added when league play is built.
+- Events would require a venue and date these can just be simple fields for now unless deemed necessary to expand. 
+- Each slot/team would require a contact person, we only need the email and a phone number. 
+	- the email is to send the copy of the reference number after registration.
+	- the phone number is mostly for admins and organizers to reach the team.
+	- Decided 2026-12-19: the other players give names only. The reference number is shown on screen after registering; emailing it comes later.
+- Each event has its own payment QR, since different events can be run by different people. A site-wide QR is the fallback.
