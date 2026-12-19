@@ -1,13 +1,17 @@
 """Data layer. SQLite locally; set DATABASE_URL (e.g. Supabase Postgres) in production."""
-import os, random, secrets
+import os
+import random
+import secrets
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import (create_engine, MetaData, Table, Column, Integer, String, Text,
+
+from sqlalchemy import (create_engine, MetaData, Table, Column, Index, Integer, String, Text,
                         DateTime, LargeBinary, ForeignKey, select, update, insert, delete, func, or_)
 
 import brackets as bk
 import validate
 
 DEFAULT_HOLD_HOURS = 24
+FORMATS = ("doubles", "singles")
 QR_PREFIX = "qr"            # payment QR assets are named "qr:<event_id>"
 PAYMENT_MODES = ("bank_transfer", "in_person")  # bank transfer shows the event's QR; in person needs none
 INACTIVE = ("expired", "rejected", "cancelled")  # statuses that don't hold a slot
@@ -47,10 +51,15 @@ registrations = Table("registrations", meta,
     Column("event_id", ForeignKey("events.id"), nullable=False),
     Column("division_id", ForeignKey("divisions.id"), nullable=False),
     Column("p1_name", String(200)), Column("p2_name", String(200)),  # p2 empty for singles
-    Column("contact_email", String(200)), Column("contact_phone", String(50)),  # one team contact
+    Column("contact_email", String(254)), Column("contact_phone", String(50)),  # one team contact
     Column("status", String(20), default="pending"),  # pending|confirmed|rejected|expired|cancelled
     Column("created_at", DateTime), Column("hold_until", DateTime),
-    Column("admin_note", Text))
+    Column("admin_note", Text),
+    # Every page load expires old holds (status + hold_until), and most reads filter by event or division.
+    Index("ix_registrations_status_hold", "status", "hold_until"),
+    Index("ix_registrations_event", "event_id"),
+    Index("ix_registrations_division", "division_id"))
+Index("ix_divisions_event", divisions.c.event_id)
 # Brackets are optional: a division has one only if the organizer draws it.
 # New tables, so create_all adds them to an existing pikol.db without touching the others.
 brackets = Table("brackets", meta,
@@ -83,7 +92,14 @@ def engine():
             url = url.replace("postgres://", "postgresql://", 1)
         _engine = create_engine(url, pool_pre_ping=True)
         meta.create_all(_engine)
+        _ensure_indexes(_engine)
     return _engine
+
+def _ensure_indexes(eng):
+    """create_all skips tables that already exist, indexes included, so add any missing ones."""
+    for table in meta.sorted_tables:
+        for ix in table.indexes:
+            ix.create(eng, checkfirst=True)
 
 def reset_local():
     """Delete every table and start empty. Local SQLite only: refuses when DATABASE_URL is set."""
@@ -107,6 +123,13 @@ def _taken(conn, division_id):
     return conn.execute(select(func.count()).select_from(registrations).where(
         registrations.c.division_id == division_id,
         registrations.c.status.in_(["pending", "confirmed"]))).scalar()
+
+def _lock_division(conn, division_id):
+    """The division row, locked until the transaction ends (Postgres), so two sign-ups
+    for the last slot can't both get in. SQLite already lets only one writer in at a time."""
+    r = conn.execute(select(divisions).where(divisions.c.id == division_id)
+                     .with_for_update()).mappings().first()
+    return dict(r) if r else None
 
 # ---- events / divisions ----
 def add_event(name, date, venue, hold_hours=DEFAULT_HOLD_HOURS, payment_note=None,
@@ -144,6 +167,8 @@ def set_event(event_id, **vals):
 
 def add_division(event_id, name, fmt, cap, fee):
     """Returns the new division's id."""
+    if fmt not in FORMATS:
+        raise ValueError(f"format must be one of {FORMATS}")
     with engine().begin() as c:
         res = c.execute(insert(divisions).values(event_id=event_id, name=name, format=fmt, cap=cap, fee=fee))
         return res.inserted_primary_key[0]
@@ -170,15 +195,20 @@ def list_divisions(event_id):
         _expire(c)
         rows = [dict(r) for r in c.execute(
             select(divisions).where(divisions.c.event_id == event_id).order_by(divisions.c.id)).mappings()]
+        taken = dict(c.execute(
+            select(registrations.c.division_id, func.count())
+            .where(registrations.c.event_id == event_id,
+                   registrations.c.status.in_(["pending", "confirmed"]))
+            .group_by(registrations.c.division_id)).all())
         for r in rows:
-            r["taken"] = _taken(c, r["id"])
+            r["taken"] = taken.get(r["id"], 0)
             r["left"] = max(r["cap"] - r["taken"], 0)
         return rows
 
 # ---- registrations ----
 def _check_cap(c, division_id, msg):
-    dv = _row(c, divisions, division_id)
-    if _taken(c, division_id) >= dv["cap"]:
+    dv = _lock_division(c, division_id)
+    if not dv or _taken(c, division_id) >= dv["cap"]:
         return msg
     return None
 
@@ -206,7 +236,7 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
     with engine().begin() as c:
         _expire(c)
         ev = _row(c, events, event_id)
-        dv = _row(c, divisions, division_id)
+        dv = _lock_division(c, division_id)
         if not ev or not dv or not (ev["is_open"] or by_admin):
             return None, "Registration is closed for this event."
         if dv["event_id"] != ev["id"]:
@@ -226,6 +256,8 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
             return None, ("This contact already has several unpaid entries for this event. "
                           "Please pay for those first, or contact the organizer.")
         ref = new_ref()
+        while c.execute(select(registrations.c.id).where(registrations.c.ref == ref)).first():
+            ref = new_ref()  # practically never happens, but a repeat would be a server error
         c.execute(insert(registrations).values(
             ref=ref, event_id=event_id, division_id=division_id,
             p1_name=p1_name, p2_name=p2_name,
@@ -283,6 +315,10 @@ def set_status(reg_id, status, note=None):
             if err:
                 return err
         vals = {"status": status}
+        if status == "pending" and (r["status"] != "pending" or r["hold_until"] is None):
+            # A fresh hold, or the old (long past) deadline would expire it on the next page load.
+            ev = _row(c, events, r["event_id"])
+            vals["hold_until"] = now() + timedelta(hours=(ev and ev["hold_hours"]) or DEFAULT_HOLD_HOURS)
         if note is not None:
             vals["admin_note"] = note
         c.execute(update(registrations).where(registrations.c.id == reg_id).values(**vals))
@@ -453,23 +489,29 @@ def get_bracket(division_id):
         b.update(matches=ms, teams=teams, champion=champion)
         return b
 
-def division_overview(event_id, divisions, regs):
+def division_overview(event_id, divs, regs):
     """What the admin event page needs per division: (pending counts, bracket formats, states).
     State is "ready" (2+ confirmed teams, no bracket yet), "ongoing" (bracket drawn, no
     champion) or "finished"; divisions with neither are left out."""
-    pending = {d["id"]: 0 for d in divisions}
+    pending = {d["id"]: 0 for d in divs}
     confirmed = dict(pending)
     for r in regs:
         if r["status"] == "pending":
             pending[r["division_id"]] += 1
         elif r["status"] == "confirmed":
             confirmed[r["division_id"]] += 1
-    formats = bracket_formats(event_id)
+    formats, champions = {}, {}
+    with engine().connect() as c:
+        for div_id, fmt, bid in c.execute(
+                select(brackets.c.division_id, brackets.c.format, brackets.c.id)
+                .join(divisions, divisions.c.id == brackets.c.division_id)
+                .where(divisions.c.event_id == event_id)).all():
+            formats[div_id] = fmt
+            champions[div_id] = bk.resolve(_load(c, bid))
     states = {}
     for div_id, n in confirmed.items():
         if div_id in formats:
-            b = get_bracket(div_id)
-            states[div_id] = "finished" if b and b["champion"] else "ongoing"
+            states[div_id] = "finished" if champions.get(div_id) else "ongoing"
         elif n >= 2:
             states[div_id] = "ready"
     return pending, formats, states
