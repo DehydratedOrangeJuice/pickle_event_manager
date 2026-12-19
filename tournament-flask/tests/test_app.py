@@ -470,3 +470,13 @@ def test_admin_event_with_several_contacts_and_a_qr(client, db):
     bad["qr"] = (io.BytesIO(b"not an image"), "qr.png")
     r = post(client, "/admin/events", bad, content_type="multipart/form-data")
     assert r.status_code == 400 and all(e["name"] != "Bad QR" for e in db.list_events())
+
+
+def test_demo_data_covers_every_bracket_state(client, db):
+    import demo
+    demo.seed()
+    login(client)
+    pages = "".join(client.get(f"/admin/e/{e['id']}").get_data(as_text=True) for e in db.list_events())
+    for state in ("Ready</span>", "Ongoing</span>", "Finished</span>"):
+        assert state in pages
+    assert "@example.com" in pages and "Facebook" in client.get("/e/1").get_data(as_text=True)

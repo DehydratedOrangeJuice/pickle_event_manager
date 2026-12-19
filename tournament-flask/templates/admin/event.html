@@ -171,7 +171,7 @@
     {% for d in divisions %}
     {% set p = pending.get(d.id, 0) %}
     <li>
-      <a data-swap href="{{ url_for('admin_event', event_id=ev.id, div=d.id) }}#registrations" class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-3 py-2 hover:bg-slate-50 sm:grid-cols-[14rem_1fr_9rem]">
+      <a data-swap href="{{ url_for('admin_event', event_id=ev.id, div=d.id) }}#registrations" class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-3 py-2 hover:bg-slate-50 sm:grid-cols-[12rem_1fr_auto]">
         <span class="truncate text-sm font-semibold">{{ d.name }}</span>
         <span class="order-last col-span-2 sm:order-none sm:col-span-1">{{ fill_bar(d) }}</span>
         <span class="whitespace-nowrap text-right text-xs text-slate-600">{% if states.get(d.id) %}{{ status_badge(states.get(d.id)) }} {% endif %}{{ d.taken }}/{{ d.cap }}{% if p %} · <span class="font-semibold text-amber-800">{{ p }} to review</span>{% endif %}</span>

@@ -10,6 +10,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
+import click
 from flask import (Flask, Response, abort, flash, redirect, render_template, request,
                    session, url_for)
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -64,40 +65,18 @@ def create_app(test_config=None):
 
 def _register_cli(app):
     @app.cli.command("seed-demo")
-    def seed_demo():
-        """Add a sample event with divisions and a few teams (local testing only)."""
+    @click.option("--fresh", is_flag=True, help="Delete everything in the local database first.")
+    def seed_demo(fresh):
+        """Add sample events, organizers, teams and brackets (local testing only)."""
         if db.secret("DATABASE_URL"):
             print("DATABASE_URL is set; refusing to add demo data to a real database.")
             return
-        ev = db.add_event("Pikol Holiday Open", "Jan 25, 2027", "Sunrise Courts, Quezon City", 24,
-                          "GCash 0917 123 4567 (Pikol Club). Put your reference code in the message.",
-                          "Pikol Club", "0917 123 4567 · fb.com/pikolclub", "bank_transfer")
-        db.add_event("Thursday Club Night", "Every Thursday, 7 PM", "Barangay Gym", 24,
-                     "Pay at the front desk before your first game.", "Coach Mia", "0918 555 1234",
-                     "in_person")
-        db.add_division(ev, "Mixed Doubles 3.5", "doubles", 16, 800)
-        db.add_division(ev, "Men's Doubles Open", "doubles", 12, 1000)
-        db.add_division(ev, "Women's Singles", "singles", 8, 500)
-        mixed, mens, singles = (d["id"] for d in db.list_divisions(ev))
-        teams = [(mixed, "Ana Reyes", "Ben Cruz"), (mixed, "Carla Santos", "Dan Lim"),
-                 (mens, "Eli Tan", "Fred Go"), (singles, "Gia Mendoza", None)]
-        for i, (div, p1, p2) in enumerate(teams):
-            ref, _ = db.register(ev, div, p1, f"team{i}@example.com", f"0917 000 00{i:02d}", p2)
-            if i == 1:
-                db.set_status(db.get_by_ref(ref)["id"], "confirmed", "Paid via GCash")
-        # Men's doubles: six paid teams and a drawn bracket with the first results in
-        more = [("Hugo Lim", "Ivan Sy"), ("Jon Uy", "Ken Ong"), ("Leo Chua", "Max Yu"),
-                ("Nico Dy", "Oli Co"), ("Paolo Ko", "Quin Ang")]
-        for i, (p1, p2) in enumerate(more, start=10):
-            ref, _ = db.register(ev, mens, p1, f"team{i}@example.com", f"0917 000 00{i:02d}", p2)
-        for t in db.list_registrations(ev):
-            if t["division_id"] == mens:
-                db.set_status(t["id"], "confirmed", "Paid")
-        db.create_bracket(mens, "double_elim")
-        for m in db.get_bracket(mens)["matches"][:4]:
-            if m["state"] == "ready":
-                db.record_result(mens, m["id"], 1, "11-7, 11-8")
-        print(f"Demo event {ev} added. Open http://127.0.0.1:5000/e/{ev}")
+        if fresh:
+            db.reset_local()
+            print("Local database cleared.")
+        import demo
+        for line in demo.seed():
+            print(line)
 
 
 # ------------------------------------------------------------------ helpers

@@ -22,7 +22,8 @@ py -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 copy .env.example .env        # then edit values
-flask --app app seed-demo     # optional: sample event + teams in the local pikol.db
+flask --app app seed-demo     # optional: sample events, organizers, teams, brackets (demo.py) in the local pikol.db
+flask --app app seed-demo --fresh   # same, after wiping the local pikol.db (refuses if DATABASE_URL is set)
 flask --app app run --debug   # http://127.0.0.1:5000  (admin: /admin, password = ADMIN_PASSWORD)
 py -m pytest                  # run after EVERY change to db.py or business rules
 py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test

@@ -84,6 +84,14 @@ def engine():
         meta.create_all(_engine)
     return _engine
 
+def reset_local():
+    """Delete every table and start empty. Local SQLite only: refuses when DATABASE_URL is set."""
+    if secret("DATABASE_URL"):
+        raise RuntimeError("DATABASE_URL is set; refusing to wipe a real database.")
+    eng = engine()
+    meta.drop_all(eng)
+    meta.create_all(eng)
+
 def _row(conn, table, row_id):
     """One row of `table` by primary key as a dict, or None."""
     r = conn.execute(select(table).where(table.c.id == row_id)).mappings().first()
