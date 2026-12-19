@@ -433,7 +433,7 @@ def test_admin_shows_bracket_status_ready_ongoing_finished(client, db, event):
 
 
 def test_event_cards_show_a_big_date():
-    from app import date_block
+    from dates import date_block
     assert date_block("Jan 25, 2027") == {"top": "JAN", "big": "25", "bottom": "Mon"}
     assert date_block("Feb 27 2027, 8 AM")["big"] == "27"
     assert date_block("Every Thursday, 7 PM") == {"top": "EVERY", "big": "THU", "bottom": "weekly"}

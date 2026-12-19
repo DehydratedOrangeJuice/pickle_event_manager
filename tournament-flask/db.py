@@ -441,6 +441,27 @@ def get_bracket(division_id):
         b.update(matches=ms, teams=teams, champion=champion)
         return b
 
+def division_overview(event_id, divisions, regs):
+    """What the admin event page needs per division: (pending counts, bracket formats, states).
+    State is "ready" (2+ confirmed teams, no bracket yet), "ongoing" (bracket drawn, no
+    champion) or "finished"; divisions with neither are left out."""
+    pending = {d["id"]: 0 for d in divisions}
+    confirmed = dict(pending)
+    for r in regs:
+        if r["status"] == "pending":
+            pending[r["division_id"]] += 1
+        elif r["status"] == "confirmed":
+            confirmed[r["division_id"]] += 1
+    formats = bracket_formats(event_id)
+    states = {}
+    for div_id, n in confirmed.items():
+        if div_id in formats:
+            b = get_bracket(div_id)
+            states[div_id] = "finished" if b and b["champion"] else "ongoing"
+        elif n >= 2:
+            states[div_id] = "ready"
+    return pending, formats, states
+
 def delete_bracket(division_id):
     with engine().begin() as c:
         b = c.execute(select(brackets.c.id).where(brackets.c.division_id == division_id)).first()

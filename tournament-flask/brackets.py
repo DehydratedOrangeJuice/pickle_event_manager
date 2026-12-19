@@ -184,3 +184,21 @@ def round_name(fmt, side, rnd, size):
     if left == 2:
         return "Quarterfinals"
     return f"Round of {size >> (rnd - 1)}"
+
+
+def sections(b):
+    """Group a bracket's matches for the page: [(section title, [(round name, [match])])]."""
+    titles = {"W": "Winners bracket", "L": "Losers bracket", "F": "Finals"}
+    if b["format"] == "single_elim":
+        titles["W"] = None
+    out = []
+    for side in ("W", "L", "F"):
+        rounds = {}
+        for m in b["matches"]:
+            if m["side"] == side:
+                rounds.setdefault(m["round"], []).append(m)
+        if rounds:
+            out.append((titles[side], [(round_name(b["format"], side, r, b["size"]),
+                                        sorted(ms, key=lambda m: m["pos"]))
+                                       for r, ms in sorted(rounds.items())]))
+    return out
