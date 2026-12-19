@@ -4,7 +4,10 @@
 {% block content %}
 <a href="{{ url_for('admin_home') }}" class="text-sm text-court-700 hover:underline">&larr; All events</a>
 <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-  <h1 class="text-2xl font-extrabold tracking-tight">{{ ev.name }}</h1>
+  <div>
+    <h1 class="text-2xl font-extrabold tracking-tight">{{ ev.name }}</h1>
+    <p class="text-sm text-slate-600">{{ ev.organizer or 'No organizer set' }} · {{ payment_labels.get(ev.payment_mode, 'No payment mode') }}</p>
+  </div>
   <div class="flex gap-2">
     <a href="{{ url_for('event_page', event_id=ev.id) }}" class="{{ btn_cls('secondary') }}" target="_blank">Public page</a>
     <a href="{{ url_for('admin_export', event_id=ev.id) }}" class="{{ btn_cls('secondary') }}">Export CSV</a>
@@ -97,45 +100,27 @@
   </form>
 </section>
 
+{% if ev.payment_mode == 'bank_transfer' %}
 <section class="mt-8 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
   <h2 class="text-lg font-bold">Payment QR</h2>
-  <p class="mt-1 text-sm text-slate-600">
-    {% if has_own_qr %}This event has its own QR.{% elif has_any_qr %}Using the site-wide QR.{% else %}No QR yet. Upload one so teams can pay.{% endif %}
-  </p>
-  {% if has_any_qr %}<img src="{{ url_for('event_qr', event_id=ev.id) }}" alt="Current payment QR" class="mt-3 w-40 rounded-lg ring-1 ring-slate-200">{% endif %}
+  <p class="mt-1 text-sm text-slate-600">{% if has_qr %}Teams see this QR after they register.{% else %}No QR yet. Teams will only see the payment details text until you upload one.{% endif %}</p>
+  {% if has_qr %}<img src="{{ url_for('event_qr', event_id=ev.id) }}" alt="Current payment QR" class="mt-3 w-40 rounded-lg ring-1 ring-slate-200">{% endif %}
   <form method="post" action="{{ url_for('admin_event_qr', event_id=ev.id) }}" enctype="multipart/form-data" class="mt-3 flex flex-wrap items-center gap-3">
     {{ csrf() }}
     <input type="file" name="qr" accept="image/png,image/jpeg,image/gif,image/webp" class="text-sm">
     <button class="{{ btn_cls('secondary') }}">Upload</button>
-    {% if has_own_qr %}<button name="remove" value="1" class="{{ btn_cls('danger') }}">Remove (use site-wide)</button>{% endif %}
+    {% if has_qr %}<button name="remove" value="1" class="{{ btn_cls('danger') }}">Remove</button>{% endif %}
   </form>
 </section>
+{% endif %}
 
 <section class="mt-6 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
   <h2 class="text-lg font-bold">Event details</h2>
   <form method="post" action="{{ url_for('admin_update_event', event_id=ev.id) }}" class="mt-3 grid gap-4 sm:grid-cols-2">
     {{ csrf() }}
-    <label class="block text-sm font-medium sm:col-span-2">Name
-      <input name="name" required maxlength="200" value="{{ ev.name }}" class="{{ input_cls() }}">
-    </label>
-    <label class="block text-sm font-medium">Date
-      <input name="event_date" maxlength="50" value="{{ ev.event_date or '' }}" class="{{ input_cls() }}">
-    </label>
-    <label class="block text-sm font-medium">Venue
-      <input name="venue" maxlength="200" value="{{ ev.venue or '' }}" class="{{ input_cls() }}">
-    </label>
-    <label class="block text-sm font-medium">Hold unpaid entries for
-      <select name="hold_hours" class="{{ input_cls() }}">
-        {% set cur = ev.hold_hours or 24 %}
-        {% for h in hold_choices %}<option value="{{ h }}" {{ 'selected' if h == cur }}>{{ h }} hours</option>{% endfor %}
-        {% if cur not in hold_choices %}<option value="{{ cur }}" selected>{{ cur }} hours</option>{% endif %}
-      </select>
-    </label>
+    {% include "admin/_event_fields.html" %}
     <label class="flex items-center gap-2 self-end pb-3 text-sm font-medium">
       <input type="checkbox" name="is_open" value="1" class="h-5 w-5 rounded" {{ 'checked' if ev.is_open }}> Open for registration
-    </label>
-    <label class="block text-sm font-medium sm:col-span-2">Payment instructions (shown next to the QR)
-      <textarea name="payment_note" maxlength="500" rows="2" class="{{ input_cls() }}">{{ ev.payment_note or '' }}</textarea>
     </label>
     <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Save event</button></div>
   </form>

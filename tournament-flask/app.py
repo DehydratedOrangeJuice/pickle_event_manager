@@ -25,6 +25,7 @@ except ImportError:  # pragma: no cover
 
 MANILA = timezone(timedelta(hours=8))  # Asia/Manila has no daylight saving time
 HOLD_CHOICES = (12, 24, 48, 72)
+PAYMENT_LABELS = {"bank_transfer": "Bank transfer", "in_person": "In person"}
 
 register_limiter = sec.RateLimiter(limit=10, window=600)   # 10 sign-ups per IP per 10 minutes
 lookup_limiter = sec.RateLimiter(limit=60, window=600)     # status look-ups per IP
@@ -67,7 +68,11 @@ def _register_cli(app):
             print("DATABASE_URL is set; refusing to add demo data to a real database.")
             return
         ev = db.add_event("Pikol Holiday Open", "Jan 25, 2027", "Sunrise Courts, Quezon City", 24,
-                          "GCash 0917 123 4567 (Pikol Club). Put your reference code in the message.")
+                          "GCash 0917 123 4567 (Pikol Club). Put your reference code in the message.",
+                          "Pikol Club", "0917 123 4567 · fb.com/pikolclub", "bank_transfer")
+        db.add_event("Thursday Club Night", "Every Thursday, 7 PM", "Barangay Gym", 24,
+                     "Pay at the front desk before your first game.", "Coach Mia", "0918 555 1234",
+                     "in_person")
         db.add_division(ev, "Mixed Doubles 3.5", "doubles", 16, 800)
         db.add_division(ev, "Men's Doubles Open", "doubles", 12, 1000)
         db.add_division(ev, "Women's Singles", "singles", 8, 500)
@@ -99,7 +104,8 @@ def _register_helpers(app):
 
     @app.context_processor
     def _globals():
-        return {"csrf_token": sec.csrf_token, "is_admin": session.get("admin") is True}
+        return {"csrf_token": sec.csrf_token, "is_admin": session.get("admin") is True,
+                "payment_labels": PAYMENT_LABELS}
 
     @app.template_filter("manila")
     def _manila(dt, fmt="%b %d, %Y %I:%M %p"):
@@ -265,41 +271,21 @@ def _register_admin_routes(app):
     @app.get("/admin")
     @admin_required
     def admin_home():
-        evs = db.list_events()
-        for ev in evs:
-            regs = db.list_registrations(ev["id"])
-            ev["pending"] = sum(r["status"] == "pending" for r in regs)
-            ev["confirmed"] = sum(r["status"] == "confirmed" for r in regs)
-        has_site_qr = db.get_asset(db.GLOBAL_QR) is not None
-        return render_template("admin/home.html", events=evs, has_site_qr=has_site_qr,
-                               hold_choices=HOLD_CHOICES)
+        return _admin_home_page({})
 
     @app.post("/admin/events")
     @admin_required
     def admin_create_event():
-        f = request.form
-        name = _clean(f.get("name"))
-        if not name:
-            flash("Give the event a name.", "error")
-            return redirect(url_for("admin_home"))
-        event_id = db.add_event(name, _clean(f.get("event_date"), 50), _clean(f.get("venue")),
-                                _int(f.get("hold_hours"), db.DEFAULT_HOLD_HOURS, 1, 720),
-                                _clean(f.get("payment_note"), 500) or None)
-        flash("Event created. Add its divisions below.", "ok")
+        vals, err = _event_form(request.form)
+        if err:
+            flash(err, "error")
+            return _admin_home_page(request.form), 400
+        event_id = db.add_event(vals["name"], vals["event_date"], vals["venue"], vals["hold_hours"],
+                                vals["payment_note"], vals["organizer"], vals["organizer_contact"],
+                                vals["payment_mode"])
+        flash("Event created. Add its divisions below." +
+              (" Upload the payment QR too." if vals["payment_mode"] == "bank_transfer" else ""), "ok")
         return redirect(url_for("admin_event", event_id=event_id))
-
-    @app.post("/admin/site-qr")
-    @admin_required
-    def admin_site_qr():
-        if request.form.get("remove"):
-            db.delete_asset(db.GLOBAL_QR)
-            flash("Site-wide QR removed.", "ok")
-        else:
-            data = _read_image_upload()
-            if data:
-                db.save_asset(db.GLOBAL_QR, data)
-                flash("Site-wide payment QR saved.", "ok")
-        return redirect(url_for("admin_home"))
 
     @app.get("/admin/e/<int:event_id>")
     @admin_required
@@ -312,33 +298,30 @@ def _register_admin_routes(app):
             regs = [r for r in regs if r["status"] == status_filter]
         return render_template("admin/event.html", ev=ev, divisions=db.list_divisions(event_id),
                                regs=regs, counts=counts, status_filter=status_filter,
-                               has_own_qr=db.has_own_event_qr(event_id), has_any_qr=db.get_event_qr(event_id) is not None,
+                               has_qr=db.get_event_qr(event_id) is not None,
                                hold_choices=HOLD_CHOICES)
 
     @app.post("/admin/e/<int:event_id>")
     @admin_required
     def admin_update_event(event_id):
         _event_or_404(event_id)
-        f = request.form
-        name = _clean(f.get("name"))
-        if not name:
-            flash("The event needs a name.", "error")
+        vals, err = _event_form(request.form)
+        if err:
+            flash(err, "error")
         else:
-            db.set_event(event_id, name=name, event_date=_clean(f.get("event_date"), 50),
-                         venue=_clean(f.get("venue")),
-                         hold_hours=_int(f.get("hold_hours"), db.DEFAULT_HOLD_HOURS, 1, 720),
-                         is_open=1 if f.get("is_open") else 0,
-                         payment_note=_clean(f.get("payment_note"), 500) or None)
+            db.set_event(event_id, is_open=1 if request.form.get("is_open") else 0, **vals)
             flash("Event saved.", "ok")
         return redirect(url_for("admin_event", event_id=event_id))
 
     @app.post("/admin/e/<int:event_id>/qr")
     @admin_required
     def admin_event_qr(event_id):
-        _event_or_404(event_id)
+        ev = _event_or_404(event_id)
         if request.form.get("remove"):
             db.delete_event_qr(event_id)
-            flash("Event QR removed. The site-wide QR is used if there is one.", "ok")
+            flash("Payment QR removed.", "ok")
+        elif ev["payment_mode"] != "bank_transfer":
+            flash("This event takes payment in person, so it has no QR.", "error")
         else:
             data = _read_image_upload()
             if data:
@@ -413,6 +396,39 @@ def _register_admin_routes(app):
         slug = "".join(ch if ch.isalnum() else "-" for ch in ev["name"]).strip("-")[:40] or "event"
         return Response("\ufeff" + out.getvalue(), mimetype="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="{slug}-registrations.csv"'})
+
+
+def _admin_home_page(new_event_form):
+    """The admin event list, with the new-event form filled from `new_event_form`."""
+    evs = db.list_events()
+    for ev in evs:
+        regs = db.list_registrations(ev["id"])
+        ev["pending"] = sum(r["status"] == "pending" for r in regs)
+        ev["confirmed"] = sum(r["status"] == "confirmed" for r in regs)
+    return render_template("admin/home.html", events=evs, hold_choices=HOLD_CHOICES, ev=new_event_form)
+
+
+def _event_form(f):
+    """Validate the event form. Returns (values, None) or (None, error message)."""
+    vals = {
+        "name": _clean(f.get("name")),
+        "event_date": _clean(f.get("event_date"), 50),
+        "venue": _clean(f.get("venue")),
+        "hold_hours": _int(f.get("hold_hours"), db.DEFAULT_HOLD_HOURS, 1, 720),
+        "organizer": _clean(f.get("organizer")),
+        "organizer_contact": _clean(f.get("organizer_contact")),
+        "payment_mode": f.get("payment_mode", ""),
+        "payment_note": _clean(f.get("payment_note"), 500) or None,
+    }
+    if not vals["name"]:
+        return None, "Give the event a name."
+    if not vals["organizer"] or not vals["organizer_contact"]:
+        return None, "Add the organizer's name and how teams can contact them."
+    if vals["payment_mode"] not in db.PAYMENT_MODES:
+        return None, "Choose how teams pay: bank transfer or in person."
+    if vals["payment_mode"] == "bank_transfer" and not vals["payment_note"]:
+        return None, "For bank transfer, add the account name and number teams should pay to."
+    return vals, None
 
 
 def _read_image_upload():

@@ -11,6 +11,7 @@
       <div>
         <div class="font-bold">{{ ev.name }}</div>
         <div class="text-sm text-slate-600">{{ ev.event_date or 'No date' }}{% if ev.venue %} · {{ ev.venue }}{% endif %}</div>
+        <div class="text-xs text-slate-500">{{ ev.organizer or 'No organizer set' }} · {{ payment_labels.get(ev.payment_mode, '') }}</div>
       </div>
       <div class="flex gap-2 text-xs font-semibold">
         {% if not ev.is_open %}<span class="rounded-full bg-slate-200 px-2.5 py-0.5">Closed</span>{% endif %}
@@ -29,35 +30,9 @@
   <h2 class="text-lg font-bold">New event</h2>
   <form method="post" action="{{ url_for('admin_create_event') }}" class="mt-3 grid gap-4 sm:grid-cols-2">
     {{ csrf() }}
-    <label class="block text-sm font-medium sm:col-span-2">Name
-      <input name="name" required maxlength="200" class="{{ input_cls() }}" placeholder="Pikol Open 2027">
-    </label>
-    <label class="block text-sm font-medium">Date
-      <input name="event_date" maxlength="50" class="{{ input_cls() }}" placeholder="Jan 25, 2027">
-    </label>
-    <label class="block text-sm font-medium">Venue
-      <input name="venue" maxlength="200" class="{{ input_cls() }}">
-    </label>
-    <label class="block text-sm font-medium">Hold unpaid entries for
-      <select name="hold_hours" class="{{ input_cls() }}">
-        {% for h in hold_choices %}<option value="{{ h }}" {{ 'selected' if h == 24 }}>{{ h }} hours</option>{% endfor %}
-      </select>
-    </label>
-    <label class="block text-sm font-medium sm:col-span-2">Payment instructions (shown next to the QR)
-      <textarea name="payment_note" maxlength="500" rows="2" class="{{ input_cls() }}" placeholder="GCash 0917 123 4567 (Juan D.). Put your reference code in the message."></textarea>
-    </label>
+    {% include "admin/_event_fields.html" %}
     <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Create event</button></div>
   </form>
 </section>
 
-<section class="mt-6 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-  <h2 class="text-lg font-bold">Site-wide payment QR</h2>
-  <p class="mt-1 text-sm text-slate-600">Used for any event that has no QR of its own. {{ 'One is set.' if has_site_qr else 'None set yet.' }}</p>
-  <form method="post" action="{{ url_for('admin_site_qr') }}" enctype="multipart/form-data" class="mt-3 flex flex-wrap items-center gap-3">
-    {{ csrf() }}
-    <input type="file" name="qr" accept="image/png,image/jpeg,image/gif,image/webp" class="text-sm">
-    <button class="{{ btn_cls('secondary') }}">Upload</button>
-    {% if has_site_qr %}<button name="remove" value="1" class="{{ btn_cls('danger') }}">Remove</button>{% endif %}
-  </form>
-</section>
 {% endblock %}

@@ -10,4 +10,6 @@
 	- the email is to send the copy of the reference number after registration.
 	- the phone number is mostly for admins and organizers to reach the team.
 	- Decided 2026-12-19: the other players give names only. The reference number is shown on screen after registering; emailing it comes later.
-- Each event has its own payment QR, since different events can be run by different people. A site-wide QR is the fallback.
+- Each event names its organizer and how to contact them.
+- Each event picks a mode of payment: bank transfer (the event's own QR and account details) or in person (no QR needed).
+	- Decided 2026-12-19: no site-wide QR, since different events can be run by different people and a shared QR could send money to the wrong person.

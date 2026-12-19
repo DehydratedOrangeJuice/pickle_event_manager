@@ -1,0 +1,38 @@
+{# Shared event fields. `ev` is an event dict, a submitted form, or {} for a blank form. #}
+<label class="block text-sm font-medium sm:col-span-2">Event name
+  <input name="name" required maxlength="200" value="{{ ev.get('name') or '' }}" class="{{ input_cls() }}" placeholder="Pikol Open 2027">
+</label>
+<label class="block text-sm font-medium">Date
+  <input name="event_date" maxlength="50" value="{{ ev.get('event_date') or '' }}" class="{{ input_cls() }}" placeholder="Jan 25, 2027">
+</label>
+<label class="block text-sm font-medium">Venue
+  <input name="venue" maxlength="200" value="{{ ev.get('venue') or '' }}" class="{{ input_cls() }}">
+</label>
+<label class="block text-sm font-medium">Organizer
+  <input name="organizer" required maxlength="200" value="{{ ev.get('organizer') or '' }}" class="{{ input_cls() }}" placeholder="Person or club running it">
+</label>
+<label class="block text-sm font-medium">Organizer contact
+  <input name="organizer_contact" required maxlength="200" value="{{ ev.get('organizer_contact') or '' }}" class="{{ input_cls() }}" placeholder="Mobile, email or Facebook page">
+</label>
+<fieldset class="sm:col-span-2">
+  <legend class="text-sm font-medium">How teams pay</legend>
+  {% set mode = ev.get('payment_mode') or 'bank_transfer' %}
+  <div class="mt-1 flex flex-wrap gap-3">
+    {% for value, label in payment_labels.items() %}
+    <label class="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-300">
+      <input type="radio" name="payment_mode" value="{{ value }}" {{ 'checked' if mode == value }} class="h-4 w-4"> {{ label }}
+    </label>
+    {% endfor %}
+  </div>
+</fieldset>
+<label class="block text-sm font-medium sm:col-span-2">Payment details
+  <span class="block text-xs font-normal text-slate-500">Bank transfer: account name and number (required). In person: where and when to pay.</span>
+  <textarea name="payment_note" maxlength="500" rows="2" class="{{ input_cls() }}" placeholder="GCash 0917 123 4567 (Juan D.). Put your reference code in the message.">{{ ev.get('payment_note') or '' }}</textarea>
+</label>
+<label class="block text-sm font-medium">Hold unpaid entries for
+  <select name="hold_hours" class="{{ input_cls() }}">
+    {% set cur = (ev.get('hold_hours') or 24) | int %}
+    {% for h in hold_choices %}<option value="{{ h }}" {{ 'selected' if h == cur }}>{{ h }} hours</option>{% endfor %}
+    {% if cur not in hold_choices %}<option value="{{ cur }}" selected>{{ cur }} hours</option>{% endif %}
+  </select>
+</label>

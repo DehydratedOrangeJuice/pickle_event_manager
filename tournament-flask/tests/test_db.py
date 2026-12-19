@@ -227,15 +227,34 @@ def test_set_status_back_to_pending_rechecks_cap(db, division):
 
 # ---- payment QR per event ----
 
-def test_event_qr_falls_back_to_site_qr(db, division):
+def test_event_qr_has_no_site_wide_fallback(db, division):
     ev, _ = division
+    db.save_asset("qr", b"site")  # an old site-wide QR must not be shown
     assert db.get_event_qr(ev["id"]) is None
-    db.save_asset("qr", b"site")
-    assert db.get_event_qr(ev["id"]) == b"site"
     db.save_event_qr(ev["id"], b"event")
     assert db.get_event_qr(ev["id"]) == b"event"
     db.delete_event_qr(ev["id"])
-    assert db.get_event_qr(ev["id"]) == b"site"
+    assert db.get_event_qr(ev["id"]) is None
+
+
+def test_switching_to_in_person_deletes_qr(db, division):
+    ev, _ = division
+    db.save_event_qr(ev["id"], b"event")
+    db.set_event(ev["id"], payment_mode="in_person")
+    assert db.get_event_qr(ev["id"]) is None
+    assert db.get_event(ev["id"])["payment_mode"] == "in_person"
+
+
+def test_event_stores_organizer_and_rejects_bad_payment_mode(db):
+    import pytest
+    ev_id = db.add_event("Club Night", "Mar 1", "Gym", 24, "Pay at the desk",
+                         "Pikol Club", "0917 000 0000", "in_person")
+    ev = db.get_event(ev_id)
+    assert (ev["organizer"], ev["organizer_contact"], ev["payment_mode"]) == ("Pikol Club", "0917 000 0000", "in_person")
+    with pytest.raises(ValueError):
+        db.add_event("X", "", "", payment_mode="crypto")
+    with pytest.raises(ValueError):
+        db.set_event(ev_id, payment_mode="crypto")
 
 
 def test_event_qrs_are_separate(db, division):

@@ -34,18 +34,19 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 - Confirming, extending or reviving an `expired`/`rejected`/`cancelled` entry must re-check the cap.
 - Divisions are `singles` (one player) or `doubles` (two players). Mostly doubles.
 - Each registration has ONE team contact: `contact_email` and `contact_phone` (separate, both required). Other players give names only.
-- Each event has its own payment QR. If an event has none, fall back to the site-wide QR.
-- After registering, show: reference code, fee, hold deadline, the event's payment QR, and a link to the status page.
+- Each event has an `organizer` and `organizer_contact` (both required in admin) and a `payment_mode`: `bank_transfer` or `in_person`.
+- Bank-transfer events need payment details text (account name/number) and can have their own QR. In-person events have no QR; switching to in person deletes it. There is NO site-wide QR (removed 2026-12-19: events can be run by different organizers).
+- After registering, show: reference code, fee, hold deadline, how to pay (QR + details, or in person), the organizer contact, and a link to the status page.
 - The public status page shows player names and status only. NEVER show email or phone publicly.
 - No proof-of-payment uploads and no payment processing.
 - One shared admin login (password from env). No per-event admins yet.
 - Times are stored as naive UTC and displayed in Asia/Manila.
 
 ## Data layer notes
-- Agreed db.py changes done 2026-12-19: `contact_email` / `contact_phone`, 24h hold default, per-event QR (`save_event_qr` / `get_event_qr` / `delete_event_qr`, asset `qr:<event_id>`, falls back to the global `qr` asset), cap re-check when reviving expired/rejected/cancelled entries (`extend_hold` and `set_status`), env-only `secret()`.
+- Agreed db.py changes done 2026-12-19: `contact_email` / `contact_phone`, 24h hold default, per-event QR (`save_event_qr` / `get_event_qr` / `delete_event_qr`, asset `qr:<event_id>`), cap re-check when reviving expired/rejected/cancelled entries (`extend_hold` and `set_status`), env-only `secret()`.
 - `register(event_id, division_id, p1_name, contact_email, contact_phone, p2_name=None)`. Doubles requires `p2_name`.
-- MVP additions 2026-12-19: `events.payment_note` (text shown next to the QR), `get_event`, `get_division`, `delete_asset`, `has_own_event_qr`, `add_event` returns the new id, `set_status` rejects unknown statuses, `register` limits a contact to `MAX_PENDING_PER_CONTACT` (3) pending entries per event (same email or phone).
-- No migrations: `create_all` won't change existing tables. Delete a local `pikol.db` made before the `payment_note` column (2026-12-19).
+- MVP additions 2026-12-19: `events.payment_note` (text shown next to the QR), `events.organizer`, `events.organizer_contact`, `events.payment_mode` (`PAYMENT_MODES`), `get_event`, `get_division`, `add_event` returns the new id, `set_status` rejects unknown statuses, `register` limits a contact to `MAX_PENDING_PER_CONTACT` (3) pending entries per event (same email or phone).
+- No migrations: `create_all` won't change existing tables. A `pikol.db` made before 2026-12-19 lacks `payment_note`, `organizer`, `organizer_contact`, `payment_mode`: delete it, or add the columns with `ALTER TABLE events ADD COLUMN ...` if it has data you want.
 
 ## App layout
 - `app.py`: app factory, public routes (`/`, `/e/<id>`, `/e/<id>/register/<div>`, `/r/<ref>`, `/status`, `/qr/<id>`, `/privacy`), admin routes under `/admin`, `seed-demo` CLI command.

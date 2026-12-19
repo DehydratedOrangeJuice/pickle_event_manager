@@ -8,7 +8,7 @@
 - Websites whose look I like (2-3 links):
 - Tone (e.g. friendly, competitive, clean):
 - Most players use: phones (assume mobile-first)
-- Payment QR: uploaded by admin per event (site-wide QR as fallback); payment instructions text: ____
+- Payment: set per event (bank transfer with its own QR and account details, or in person); no site-wide QR
 
 ## First prompt (paste into Claude Code in Plan mode)
 Read CLAUDE.md and db.py first. Make the "Agreed changes not yet in db.py" listed in CLAUDE.md, with tests. Then build the Flask app described there on top of db.py.

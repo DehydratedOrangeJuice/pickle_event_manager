@@ -40,11 +40,20 @@ def login(client, pw="letmein"):
 
 @pytest.fixture()
 def event(db):
-    ev_id = db.add_event("Pikol Open", "Jan 25, 2027", "Court A", 24, "GCash 0917")
+    ev_id = db.add_event("Pikol Open", "Jan 25, 2027", "Court A", 24, "GCash 0917",
+                         "Pikol Club", "0917 999 8888", "bank_transfer")
     db.add_division(ev_id, "Mixed 3.5", "doubles", 2, 500)
     db.add_division(ev_id, "Open Singles", "singles", 4, 300)
     divs = db.list_divisions(ev_id)
     return ev_id, divs[0]["id"], divs[1]["id"]
+
+
+def event_form(**over):
+    d = {"name": "New Cup", "event_date": "Mar 1", "venue": "Gym", "hold_hours": "48",
+         "organizer": "Coach Mia", "organizer_contact": "0918 555 1234",
+         "payment_mode": "bank_transfer", "payment_note": "BPI 1234 (Mia R.)"}
+    d.update(over)
+    return d
 
 
 def team(**over):
@@ -181,11 +190,11 @@ def test_admin_login_works_and_ignores_offsite_next(client):
 
 def test_admin_create_event_and_division(client, db):
     login(client)
-    r = post(client, "/admin/events", {"name": "New Cup", "event_date": "Mar 1", "venue": "Gym",
-                                        "hold_hours": "48", "payment_note": "Pay at desk"})
+    r = post(client, "/admin/events", event_form())
     ev_id = int(r.headers["Location"].rsplit("/", 1)[1])
     ev = db.get_event(ev_id)
-    assert ev["hold_hours"] == 48 and ev["payment_note"] == "Pay at desk"
+    assert ev["hold_hours"] == 48 and ev["payment_note"] == "BPI 1234 (Mia R.)"
+    assert (ev["organizer"], ev["organizer_contact"], ev["payment_mode"]) == ("Coach Mia", "0918 555 1234", "bank_transfer")
     post(client, f"/admin/e/{ev_id}/divisions", {"name": "Men's", "format": "doubles", "cap": "8", "fee": "600"})
     dv = db.list_divisions(ev_id)[0]
     assert (dv["name"], dv["cap"], dv["fee"], dv["format"]) == ("Men's", 8, 600, "doubles")
@@ -204,7 +213,7 @@ def test_admin_rejects_bad_division_values(client, db, event):
 def test_admin_close_event(client, db, event):
     ev_id, dbl, _ = event
     login(client)
-    post(client, f"/admin/e/{ev_id}", {"name": "Pikol Open", "hold_hours": "24"})
+    post(client, f"/admin/e/{ev_id}", event_form(name="Pikol Open"))
     assert db.get_event(ev_id)["is_open"] == 0
     assert "closed" in client.get(f"/e/{ev_id}").get_data(as_text=True)
 
@@ -254,14 +263,57 @@ def test_qr_upload_validates_images(client, db, event):
     assert client.get(f"/qr/{ev_id}").status_code == 404
 
 
-def test_site_qr_is_fallback(client, db, event):
-    import io
+def test_no_site_wide_qr(client, db, event):
     ev_id, _, _ = event
-    login(client)
-    post(client, "/admin/site-qr", {"qr": (io.BytesIO(PNG), "qr.png")}, content_type="multipart/form-data")
-    assert client.get(f"/qr/{ev_id}").status_code == 200
-    post(client, "/admin/site-qr", {"remove": "1"})
+    db.save_asset("qr", PNG)  # left over from an old version
     assert client.get(f"/qr/{ev_id}").status_code == 404
+    login(client)
+    assert post(client, "/admin/site-qr", {"remove": "1"}).status_code == 404
+    assert "Site-wide" not in client.get("/admin").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("field,value,msg", [
+    ("organizer", "", "organizer"),
+    ("organizer_contact", " ", "organizer"),
+    ("payment_mode", "", "how teams pay"),
+    ("payment_mode", "crypto", "how teams pay"),
+    ("payment_note", "", "account name"),
+])
+def test_event_form_requires_organizer_and_payment(client, db, field, value, msg):
+    login(client)
+    r = post(client, "/admin/events", event_form(**{field: value}))
+    assert r.status_code == 400 and msg in r.get_data(as_text=True)
+    assert 'value="Coach Mia"' in r.get_data(as_text=True) or field == "organizer"
+    assert db.list_events() == []
+
+
+def test_in_person_event_needs_no_details_and_has_no_qr(client, db):
+    import io
+    login(client)
+    r = post(client, "/admin/events", event_form(payment_mode="in_person", payment_note=""))
+    ev_id = int(r.headers["Location"].rsplit("/", 1)[1])
+    assert "Payment QR" not in client.get(f"/admin/e/{ev_id}").get_data(as_text=True)
+    post(client, f"/admin/e/{ev_id}/qr", {"qr": (io.BytesIO(PNG), "qr.png")}, content_type="multipart/form-data")
+    assert db.get_event_qr(ev_id) is None
+    db.add_division(ev_id, "Open", "singles", 4, 200)
+    dv = db.list_divisions(ev_id)[0]["id"]
+    r = post(client, f"/e/{ev_id}/register/{dv}", team())
+    page = client.get(r.headers["Location"]).get_data(as_text=True)
+    assert "in person" in page and "/qr/" not in page and "Coach Mia" in page
+
+
+def test_switching_event_to_in_person_drops_qr(client, db, event):
+    ev_id, _, _ = event
+    db.save_event_qr(ev_id, PNG)
+    login(client)
+    post(client, f"/admin/e/{ev_id}", event_form(payment_mode="in_person", is_open="1"))
+    assert db.get_event_qr(ev_id) is None and db.get_event(ev_id)["is_open"] == 1
+
+
+def test_public_pages_show_organizer_and_payment_mode(client, event):
+    ev_id, _, _ = event
+    html = client.get(f"/e/{ev_id}").get_data(as_text=True)
+    assert "Pikol Club" in html and "0917 999 8888" in html and "Bank transfer" in html
 
 
 def test_qr_upload_size_limit(client, db, event):
