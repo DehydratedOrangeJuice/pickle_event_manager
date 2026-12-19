@@ -30,7 +30,7 @@ events = Table("events", meta,
     Column("hold_hours", Integer, default=DEFAULT_HOLD_HOURS),   # how long a pending registration holds its slot
     Column("is_open", Integer, default=1),
     Column("organizer", String(200)),           # person or club running the event
-    Column("organizer_contact", String(200)),   # how teams reach them: phone, email or page link
+    Column("organizer_contact", Text),  # how teams reach them: one per line (phone, email, social page, link)
     Column("payment_mode", String(20), default="bank_transfer"),  # one of PAYMENT_MODES
     Column("payment_note", Text))  # bank: account name/number; in person: where and when to pay
 divisions = Table("divisions", meta,
@@ -84,6 +84,14 @@ def engine():
         meta.create_all(_engine)
     return _engine
 
+def reset_local():
+    """Delete every table and start empty. Local SQLite only: refuses when DATABASE_URL is set."""
+    if secret("DATABASE_URL"):
+        raise RuntimeError("DATABASE_URL is set; refusing to wipe a real database.")
+    eng = engine()
+    meta.drop_all(eng)
+    meta.create_all(eng)
+
 def _row(conn, table, row_id):
     """One row of `table` by primary key as a dict, or None."""
     r = conn.execute(select(table).where(table.c.id == row_id)).mappings().first()
@@ -134,8 +142,10 @@ def set_event(event_id, **vals):
         c.execute(update(events).where(events.c.id == event_id).values(**vals))
 
 def add_division(event_id, name, fmt, cap, fee):
+    """Returns the new division's id."""
     with engine().begin() as c:
-        c.execute(insert(divisions).values(event_id=event_id, name=name, format=fmt, cap=cap, fee=fee))
+        res = c.execute(insert(divisions).values(event_id=event_id, name=name, format=fmt, cap=cap, fee=fee))
+        return res.inserted_primary_key[0]
 
 def set_division(div_id, **vals):
     with engine().begin() as c:
@@ -165,9 +175,12 @@ def _check_cap(c, division_id, msg):
         return msg
     return None
 
-def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_name=None):
+def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_name=None,
+             by_admin=False, paid=False, note=None):
     """One team contact (email + phone) per registration; other players give names only.
-    Returns (ref, None) on success or (None, error message)."""
+    by_admin: the organizer adds the team (works while registration is closed, no
+    per-contact limit); paid=True confirms it straight away instead of holding it.
+    The division cap always applies. Returns (ref, None) on success or (None, error message)."""
     p1_name = (p1_name or "").strip()
     p2_name = (p2_name or "").strip() or None
     contact_email = (contact_email or "").strip()
@@ -182,7 +195,7 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
         _expire(c)
         ev = _row(c, events, event_id)
         dv = _row(c, divisions, division_id)
-        if not ev or not dv or not ev["is_open"]:
+        if not ev or not dv or not (ev["is_open"] or by_admin):
             return None, "Registration is closed for this event."
         if dv["event_id"] != ev["id"]:
             return None, "That division is not part of this event."
@@ -191,12 +204,13 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
         if dv["format"] == "singles":
             p2_name = None
         if _taken(c, division_id) >= dv["cap"]:
-            return None, "Sorry, this division just filled up."
+            return None, ("This division is full. Raise its cap first." if by_admin
+                          else "Sorry, this division just filled up.")
         same_contact = c.execute(select(func.count()).select_from(registrations).where(
             registrations.c.event_id == event_id, registrations.c.status == "pending",
             or_(func.lower(registrations.c.contact_email) == contact_email.lower(),
                 registrations.c.contact_phone == contact_phone))).scalar()
-        if same_contact >= MAX_PENDING_PER_CONTACT:
+        if same_contact >= MAX_PENDING_PER_CONTACT and not by_admin:
             return None, ("This contact already has several unpaid entries for this event. "
                           "Please pay for those first, or contact the organizer.")
         ref = new_ref()
@@ -204,7 +218,7 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
             ref=ref, event_id=event_id, division_id=division_id,
             p1_name=p1_name, p2_name=p2_name,
             contact_email=contact_email, contact_phone=contact_phone,
-            status="pending", created_at=now(),
+            status="confirmed" if paid else "pending", created_at=now(), admin_note=note,
             hold_until=now() + timedelta(hours=ev["hold_hours"] or DEFAULT_HOLD_HOURS)))
         return ref, None
 

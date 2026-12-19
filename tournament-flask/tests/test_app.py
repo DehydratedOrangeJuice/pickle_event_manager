@@ -351,3 +351,132 @@ def test_event_page_links_back_to_events(client, event):
     ev_id, _, _ = event
     html = client.get(f"/e/{ev_id}").get_data(as_text=True)
     assert "All events" in html and 'href="/"' in html
+
+
+def test_admin_event_filters_by_division_and_status(client, db, event):
+    ev_id, dbl, sgl = event
+    db.register(ev_id, dbl, "Ana", "ana@example.com", "0917 000 0001", "Bea")
+    ref, _ = db.register(ev_id, sgl, "Cris", "cris@example.com", "0917 000 0002")
+    db.set_status(db.get_by_ref(ref)["id"], "confirmed")
+    login(client)
+    page = client.get(f"/admin/e/{ev_id}").get_data(as_text=True)
+    assert "ana@example.com" in page and "cris@example.com" in page
+    assert "1 to review" in page  # the doubles division is flagged
+    page = client.get(f"/admin/e/{ev_id}?div={sgl}").get_data(as_text=True)
+    assert "cris@example.com" in page and "ana@example.com" not in page
+    assert "pending (0)" in page and "All (1)" in page  # counts follow the division
+    page = client.get(f"/admin/e/{ev_id}?div={dbl}&status=confirmed").get_data(as_text=True)
+    assert "ana@example.com" not in page and "cris@example.com" not in page
+    # an unknown division falls back to all divisions
+    assert "ana@example.com" in client.get(f"/admin/e/{ev_id}?div=9999").get_data(as_text=True)
+
+
+def test_admin_action_keeps_the_open_tabs(client, db, event):
+    ev_id, dbl, _ = event
+    ref, _ = db.register(ev_id, dbl, "Ana", "ana@example.com", "0917 000 0001", "Bea")
+    login(client)
+    r = post(client, f"/admin/reg/{db.get_by_ref(ref)['id']}",
+             {"action": "confirmed", "event_id": ev_id, "div_filter": dbl, "status_filter": "pending"})
+    assert f"div={dbl}" in r.headers["Location"] and "status=pending" in r.headers["Location"]
+
+
+def test_admin_adds_a_team(client, db, event):
+    ev_id, dbl, sgl = event
+    db.set_event(ev_id, is_open=0)  # organizer can add while registration is closed
+    login(client)
+    r = post(client, f"/admin/e/{ev_id}/registrations",
+             {"division_id": dbl, "p1_name": "Walk In", "p2_name": "Partner", "contact_email": "w@example.com",
+              "contact_phone": "0917 000 0009", "note": "Paid cash", "paid": "1"})
+    assert f"div={dbl}" in r.headers["Location"]
+    reg = db.list_registrations(ev_id)[0]
+    assert (reg["status"], reg["p2_name"], reg["admin_note"]) == ("confirmed", "Partner", "Paid cash")
+    post(client, f"/admin/e/{ev_id}/registrations",
+         {"division_id": sgl, "p1_name": "Solo", "p2_name": "ignored", "contact_email": "s@example.com",
+          "contact_phone": "0917 000 0008"})
+    solo = [x for x in db.list_registrations(ev_id) if x["p1_name"] == "Solo"][0]
+    assert solo["status"] == "pending" and solo["p2_name"] is None
+    # doubles still needs a partner, and a division from another event is refused
+    post(client, f"/admin/e/{ev_id}/registrations",
+         {"division_id": dbl, "p1_name": "Alone", "contact_email": "a@example.com", "contact_phone": "1"})
+    other = db.add_event("Other", "", "", 24, "x", "Org", "1", "bank_transfer")
+    other_div = db.add_division(other, "D", "singles", 4, 0)
+    post(client, f"/admin/e/{ev_id}/registrations",
+         {"division_id": other_div, "p1_name": "X", "contact_email": "x@example.com", "contact_phone": "2"})
+    assert len(db.list_registrations(ev_id)) == 2 and not db.list_registrations(other)
+
+
+def test_admin_add_team_respects_the_cap(client, db, event):
+    ev_id, _, sgl = event
+    db.set_division(sgl, cap=1)
+    login(client)
+    for name in ("One", "Two"):
+        post(client, f"/admin/e/{ev_id}/registrations",
+             {"division_id": sgl, "p1_name": name, "contact_email": f"{name}@example.com", "contact_phone": name})
+    assert [r["p1_name"] for r in db.list_registrations(ev_id)] == ["One"]
+
+
+def test_admin_shows_bracket_status_ready_ongoing_finished(client, db, event):
+    ev_id, dbl, _ = event
+    login(client)
+    assert "Ready</span>" not in client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
+    for i in range(2):
+        ref, _ = db.register(ev_id, dbl, f"P{i}", f"p{i}@example.com", f"0917 000 000{i}", f"Q{i}")
+        db.set_status(db.get_by_ref(ref)["id"], "confirmed")
+    assert "Ready</span>" in client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
+    db.create_bracket(dbl, "single_elim")
+    page = client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
+    assert "Ready</span>" not in page and "Ongoing</span>" in page
+    final = db.get_bracket(dbl)["matches"][0]
+    db.record_result(dbl, final["id"], 1)
+    page = client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
+    assert "Ongoing</span>" not in page and "Finished</span>" in page
+
+
+def test_event_cards_show_a_big_date():
+    from app import date_block
+    assert date_block("Jan 25, 2027") == {"top": "JAN", "big": "25", "bottom": "Mon"}
+    assert date_block("Feb 27 2027, 8 AM")["big"] == "27"
+    assert date_block("Every Thursday, 7 PM") == {"top": "EVERY", "big": "THU", "bottom": "weekly"}
+    assert date_block("Sometime in March") is None and date_block(None) is None
+
+
+def test_organizer_contacts_become_buttons():
+    import contacts
+    got = contacts.parse("0917 123 4567\nmia@example.com\nfacebook.com/pikolclub\n"
+                         "https://www.instagram.com/pikol.bcd/\nm.me/pikolclub\nwa.me/639171234567\n"
+                         "javascript:alert(1)\nAsk at the front desk")
+    assert [c["kind"] for c in got] == ["phone", "email", "facebook", "instagram", "messenger",
+                                        "whatsapp", "text", "text"]
+    assert got[0]["href"] == "tel:09171234567" and got[2]["href"] == "https://facebook.com/pikolclub"
+    assert got[3]["text"] == "pikol.bcd"
+    assert all(c["href"] is None for c in got[6:])  # never a javascript: link
+    assert contacts.join(["0917 1", " ", "a@example.com", "0917 1"]) == "0917 1\na@example.com"
+
+
+def test_admin_event_with_several_contacts_and_a_qr(client, db):
+    import io
+    login(client)
+    form = event_form()
+    form["organizer_contact"] = ["0918 555 1234", "facebook.com/pikolclub", ""]
+    form["qr"] = (io.BytesIO(PNG), "qr.png")
+    r = post(client, "/admin/events", form, content_type="multipart/form-data")
+    ev_id = int(r.headers["Location"].rsplit("/", 1)[1])
+    assert db.get_event(ev_id)["organizer_contact"] == "0918 555 1234\nfacebook.com/pikolclub"
+    assert db.has_event_qr(ev_id)
+    page = client.get(f"/e/{ev_id}").get_data(as_text=True)
+    assert 'href="https://facebook.com/pikolclub"' in page and 'href="tel:09185551234"' in page
+    # a bad QR file stops the event from being created
+    bad = event_form(name="Bad QR")
+    bad["qr"] = (io.BytesIO(b"not an image"), "qr.png")
+    r = post(client, "/admin/events", bad, content_type="multipart/form-data")
+    assert r.status_code == 400 and all(e["name"] != "Bad QR" for e in db.list_events())
+
+
+def test_demo_data_covers_every_bracket_state(client, db):
+    import demo
+    demo.seed()
+    login(client)
+    pages = "".join(client.get(f"/admin/e/{e['id']}").get_data(as_text=True) for e in db.list_events())
+    for state in ("Ready</span>", "Ongoing</span>", "Finished</span>"):
+        assert state in pages
+    assert "@example.com" in pages and "Facebook" in client.get("/e/1").get_data(as_text=True)

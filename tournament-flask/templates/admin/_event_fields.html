@@ -11,15 +11,24 @@
 <label class="block text-sm font-medium">Organizer
   <input name="organizer" required maxlength="200" value="{{ ev.get('organizer') or '' }}" class="{{ input_cls() }}" placeholder="Person or club running it">
 </label>
-<label class="block text-sm font-medium">Organizer contact
-  <input name="organizer_contact" required maxlength="200" value="{{ ev.get('organizer_contact') or '' }}" class="{{ input_cls() }}" placeholder="Mobile, email or Facebook page">
-</label>
+<fieldset class="sm:col-span-2" data-contacts>
+  <legend class="text-sm font-medium">Organizer contacts</legend>
+  <p class="text-xs text-slate-500">Mobile, email, or a link. Facebook, Instagram, Messenger, TikTok, WhatsApp and Viber links show as that app's button. At least one.</p>
+  {# ev is an event (one contact per line), a submitted form (several inputs) or {} #}
+  {% set lines = (ev.getlist('organizer_contact') if ev.getlist is defined else [ev.get('organizer_contact') or '']) | join('\n') | contact_lines %}
+  <div class="mt-1 space-y-2" data-contact-list>
+    {% for v in lines + [''] %}
+    <input name="organizer_contact" maxlength="200" value="{{ v }}" class="{{ input_cls() }} !mt-0" placeholder="{{ 'Mobile, email or Facebook page' if loop.first else 'facebook.com/yourclub, 0917 123 4567, …' }}" {{ 'required' if loop.first and not lines }}>
+    {% endfor %}
+  </div>
+  <button type="button" data-add-contact class="mt-2 text-sm font-semibold text-court-700 hover:underline">+ Add another contact</button>
+</fieldset>
 <fieldset class="sm:col-span-2">
   <legend class="text-sm font-medium">How teams pay</legend>
   {% set mode = ev.get('payment_mode') or 'bank_transfer' %}
   <div class="mt-1 flex flex-wrap gap-3">
     {% for value, label in payment_labels.items() %}
-    <label class="flex items-center gap-2 rounded-lg bg-paper px-3 py-2 text-sm ring-1 ring-slate-300">
+    <label class="flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm ring-1 ring-slate-300">
       <input type="radio" name="payment_mode" value="{{ value }}" {{ 'checked' if mode == value }} class="h-4 w-4"> {{ label }}
     </label>
     {% endfor %}

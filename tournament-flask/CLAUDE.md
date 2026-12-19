@@ -10,6 +10,8 @@ If this file and the vault disagree, ask Lloyd, then update both.
 ## Stack
 - Python 3, Flask (app factory in `app.py`), Jinja templates in `templates/`, static files in `static/`
 - Styling: Tailwind via CDN, mobile-first. Brand details live in `docs/KICKOFF.md`
+- Dark mode (2026-12-19): `darkMode: 'class'`. `ink`, `canvas` (page), `surface` (cards/inputs) and the whole `slate` scale are CSS variables in `static/app.css`, so most classes flip on their own; fixed brand/status colours get their dark partner in the same file. Use `bg-surface` for cards, not `bg-paper` (`paper` stays #F8F8F8 for text on navy). The toggle is in the header and remembered in localStorage. When the CDN is swapped for built CSS, copy the colour config from `base.html` into `tailwind.config.js`.
+- `static/app.js` (no framework): theme toggle, and in-place updates for pages with `data-swap-root` (admin event page). Links with `data-swap` and every POST form inside it are fetched and only `<main>` is swapped, with a View Transition fade. Without JS everything still works as plain links/forms.
 - Data layer: `db.py` (SQLAlchemy Core). SQLite locally, Postgres (Neon or Supabase) in production via `DATABASE_URL`
 - Hosting target: Render (gunicorn), database on Neon/Supabase free tier
 - Tests: pytest (`tests/`)
@@ -20,7 +22,8 @@ py -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 copy .env.example .env        # then edit values
-flask --app app seed-demo     # optional: sample event + teams in the local pikol.db
+flask --app app seed-demo     # optional: sample events, organizers, teams, brackets (demo.py) in the local pikol.db
+flask --app app seed-demo --fresh   # same, after wiping the local pikol.db (refuses if DATABASE_URL is set)
 flask --app app run --debug   # http://127.0.0.1:5000  (admin: /admin, password = ADMIN_PASSWORD)
 py -m pytest                  # run after EVERY change to db.py or business rules
 py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
@@ -34,7 +37,7 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 - Confirming, extending or reviving an `expired`/`rejected`/`cancelled` entry must re-check the cap.
 - Divisions are `singles` (one player) or `doubles` (two players). Mostly doubles.
 - Each registration has ONE team contact: `contact_email` and `contact_phone` (separate, both required). Other players give names only.
-- Each event has an `organizer` and `organizer_contact` (both required in admin) and a `payment_mode`: `bank_transfer` or `in_person`.
+- Each event has an `organizer` and at least one organizer contact (`organizer_contact`, one per line, up to 6: phone, email, social page or link; both required in admin) and a `payment_mode`: `bank_transfer` or `in_person`.
 - Bank-transfer events need payment details text (account name/number) and can have their own QR. In-person events have no QR; switching to in person deletes it. There is NO site-wide QR (removed 2026-12-19: events can be run by different organizers).
 - After registering, show: reference code, fee, hold deadline, how to pay (QR + details, or in person), the organizer contact, and a link to the status page.
 - The public status page shows player names and status only. NEVER show email or phone publicly.
@@ -44,7 +47,7 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 
 ## Data layer notes
 - Agreed db.py changes done 2026-12-19: `contact_email` / `contact_phone`, 24h hold default, per-event QR (`save_event_qr` / `get_event_qr` / `delete_event_qr`, asset `qr:<event_id>`), cap re-check when reviving expired/rejected/cancelled entries (`extend_hold` and `set_status`), env-only `secret()`.
-- `register(event_id, division_id, p1_name, contact_email, contact_phone, p2_name=None)`. Doubles requires `p2_name`.
+- `register(event_id, division_id, p1_name, contact_email, contact_phone, p2_name=None, by_admin=False, paid=False, note=None)`. Doubles requires `p2_name`. `add_division` returns the new id.
 - MVP additions 2026-12-19: `events.payment_note` (text shown next to the QR), `events.organizer`, `events.organizer_contact`, `events.payment_mode` (`PAYMENT_MODES`), `get_event`, `get_division`, `add_event` returns the new id, `set_status` rejects unknown statuses, `register` limits a contact to `MAX_PENDING_PER_CONTACT` (3) pending entries per event (same email or phone).
 - Brackets (2026-12-19): `brackets.py` holds the bracket shapes and result logic with no database code; `db.py` stores them in two new tables, `brackets` (one per division, optional) and `matches`. Each match slot is a draw slot (seeded team, or a bye) or is fed by an earlier match's winner/loser (`src1_id`/`src1_kind`). `brackets.resolve()` works out every team from the draw plus the recorded `winner_id`s, so corrections flow through. Functions: `confirmed_teams`, `create_bracket`, `get_bracket`, `delete_bracket`, `record_result`, `clear_result`, `bracket_formats`.
 - Bracket rules: only `confirmed` teams go in, drawn by seed number (or random draw); top seeds get the byes. Single elimination needs 2+ teams, double elimination 3+ (max 128). Double elimination has a reset final, played only if the losers-bracket team wins the grand final. A result can't be changed or cleared while a later match fed by it has a result. The public bracket shows names only.
@@ -52,8 +55,11 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 
 ## App layout
 - `app.py`: app factory, public routes (`/`, `/e/<id>`, `/e/<id>/register/<div>`, `/e/<id>/bracket/<div>`, `/r/<ref>`, `/status`, `/qr/<id>`, `/privacy`), admin routes under `/admin` (bracket: `/admin/d/<div>/bracket`), `seed-demo` CLI command.
+- `contacts.py`: splits/joins the organizer contact lines and turns them into buttons (phone → tel:, email → mailto:, Facebook/Instagram/Messenger/TikTok/WhatsApp/Viber/X/YouTube links get the platform's look via `templates/_contacts.html`; only http(s) links become links). The new-event form also takes an optional payment QR.
 - `brackets.py`: bracket shapes, seeding, byes, match numbers and round names (pure Python, unit-tested).
 - `security.py`: CSRF token, in-memory rate limits (register 10/10 min per IP, login 5 wrong per 15 min), image checks, CSV escaping. Limits are per process.
+- Admin event page (`/admin/e/<id>?div=<division id>&status=<status>`): header with a Settings button (event details + QR fold out), at-a-glance tiles, then division tabs (All, one per division, + Division). "All" lists each division on one line; a division tab shows that division's fill, Edit and Bracket. Status tabs and "+ Add team" sit under them. Fold-away panels use `data-panel` (CSS `:target` without JS, `.open` class with JS). Pending entries are highlighted amber on tiles, tabs and cards.
+- Organizer-added teams (2026-12-19): `POST /admin/e/<id>/registrations` calls `db.register(..., by_admin=True, paid=..., note=...)`. It skips the open/closed check and the per-contact pending limit, keeps the cap and the doubles partner rule, and can confirm the team straight away.
 - `templates/`: Jinja + Tailwind. `_bracket.html` draws a bracket for both the public and admin pages. `_macros.html` holds the status badge, CSRF field and button/input classes (import `with context`).
 
 ## Security requirements (checklist, implement before launch)

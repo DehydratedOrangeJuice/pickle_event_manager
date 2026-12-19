@@ -1,89 +1,120 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf, input_cls, btn_cls, badge, card_cls, tile_cls with context %}
+{% from "_macros.html" import csrf, input_cls, btn_cls, badge, card_cls, back_cls with context %}
 {% block title %}{{ ev.name }} · Admin · Pikol Bacolod Events{% endblock %}
+{% block width %}max-w-4xl{% endblock %}
 {% block content %}
-<a href="{{ url_for('admin_home') }}" class="text-sm text-court-700 hover:underline">&larr; All events</a>
+{% set pending_total = pending.values() | sum %}
+{% set cur = (divisions | selectattr('id', 'equalto', div_filter) | first) if div_filter else none %}
+{# Classes for the "needs action" highlight, used on tiles, tabs and cards. #}
+{% set warn_ring = 'bg-amber-50 ring-2 ring-amber-300' %}
+{# Bracket status badges: ready / ongoing / finished (colours avoid amber, which means "to review"). #}
+{% macro status_badge(st) -%}
+  {%- if st == 'ready' -%}
+  <span class="inline-flex items-center gap-1 rounded-full bg-lime-200 px-2 py-0.5 text-xs font-bold text-lime-900 dark:bg-lime-400/20 dark:text-lime-300" title="Enough paid teams to draw the bracket"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Ready</span>
+  {%- elif st == 'ongoing' -%}
+  <span class="inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-800 dark:bg-sky-400/20 dark:text-sky-300" title="Bracket drawn, no winner yet"><span class="relative flex h-2 w-2" aria-hidden="true"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-60 motion-reduce:animate-none"></span><span class="relative inline-flex h-2 w-2 rounded-full bg-current"></span></span>Ongoing</span>
+  {%- elif st == 'finished' -%}
+  <span class="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-800 dark:bg-violet-400/20 dark:text-violet-300" title="Champion declared"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>Finished</span>
+  {%- endif -%}
+{%- endmacro %}
+{% set warn_pill = 'inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-amber-400 px-1.5 text-xs font-bold text-amber-950' %}
+{# Panels (data-panel) stay hidden until a #link to them is clicked; see app.css / app.js. #}
+
+{% macro fill_bar(d) -%}
+  {%- set pct = (100 * d.taken / d.cap) | round | int if d.cap else 0 -%}
+  <div class="h-2 overflow-hidden rounded-full bg-slate-200" role="img" aria-label="{{ d.taken }} of {{ d.cap }} slots taken">
+    <div class="h-full rounded-full {{ 'bg-amber-400' if d.left == 0 else 'bg-court-600' }}" style="width: {{ [pct, 100] | min }}%"></div>
+  </div>
+{%- endmacro %}
+
+<div data-swap-root>
+<a href="{{ url_for('admin_home') }}" class="{{ back_cls() }}"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>All events</span></a>
 <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
   <div>
     <h1 class="text-2xl font-extrabold tracking-tight">{{ ev.name }}</h1>
-    <p class="text-sm text-slate-600">{{ ev.organizer or 'No organizer set' }} · {{ payment_labels.get(ev.payment_mode, 'No payment mode') }}</p>
+    <p class="text-sm text-slate-600">{{ ev.organizer or 'No organizer set' }} · {{ payment_labels.get(ev.payment_mode, 'No payment mode') }} · Registration {{ 'open' if ev.is_open else 'closed' }}</p>
   </div>
-  <div class="flex gap-2">
+  <div class="flex flex-wrap gap-2">
     <a href="{{ url_for('event_page', event_id=ev.id) }}" class="{{ btn_cls('secondary') }}" target="_blank">Public page</a>
     <a href="{{ url_for('admin_export', event_id=ev.id) }}" class="{{ btn_cls('secondary') }}">Export CSV</a>
+    <a href="#settings" class="{{ btn_cls('secondary') }} gap-1.5" title="Event settings">
+      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      Settings
+    </a>
+  </div>
+</div>
+
+{# ---- Event settings: hidden until the Settings button opens it ---- #}
+<section id="settings" data-panel class="scroll-mt-4 mt-4 {{ card_cls() }}">
+  <div class="flex items-center justify-between gap-2">
+    <h2 class="text-lg font-bold">Event settings</h2>
+    <a href="#" data-close class="{{ btn_cls('secondary') }}">Close</a>
+  </div>
+  <form method="post" action="{{ url_for('admin_update_event', event_id=ev.id) }}" class="mt-4 grid gap-4 sm:grid-cols-2">
+    {{ csrf() }}
+    {% include "admin/_event_fields.html" %}
+    <label class="flex items-center gap-2 self-end pb-3 text-sm font-medium">
+      <input type="checkbox" name="is_open" value="1" class="h-5 w-5 rounded" {{ 'checked' if ev.is_open }}> Open for registration
+    </label>
+    <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Save event</button></div>
+  </form>
+  {% if ev.payment_mode == 'bank_transfer' %}
+  <div class="mt-6 border-t border-slate-200 pt-5">
+    <h3 class="font-bold">Payment QR</h3>
+    <p class="mt-1 text-sm text-slate-600">{% if has_qr %}Teams see this QR after they register.{% else %}No QR yet. Teams will only see the payment details text until you upload one.{% endif %}</p>
+    {% if has_qr %}<img src="{{ url_for('event_qr', event_id=ev.id) }}" alt="Current payment QR" class="mt-3 w-40 rounded-lg ring-1 ring-slate-200">{% endif %}
+    <form method="post" action="{{ url_for('admin_event_qr', event_id=ev.id) }}" enctype="multipart/form-data" class="mt-3 flex flex-wrap items-center gap-3">
+      {{ csrf() }}
+      <input type="file" name="qr" accept="image/png,image/jpeg,image/gif,image/webp" class="text-sm">
+      <button class="{{ btn_cls('secondary') }}">Upload</button>
+      {% if has_qr %}<button name="remove" value="1" class="{{ btn_cls('danger') }}">Remove</button>{% endif %}
+    </form>
+  </div>
+  {% endif %}
+</section>
+
+{# ---- At a glance ---- #}
+<div class="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+  <a data-swap href="{{ url_for('admin_event', event_id=ev.id, status='pending') }}#registrations"
+     class="rounded-xl p-3 {{ warn_ring if pending_total else 'bg-surface ring-1 ring-slate-200' }}">
+    <div class="text-2xl font-extrabold {{ 'text-amber-800' if pending_total }}">{{ pending_total }}</div>
+    <div class="text-xs font-medium text-slate-600">To review</div>
+  </a>
+  <div class="rounded-xl bg-surface p-3 ring-1 ring-slate-200">
+    <div class="text-2xl font-extrabold">{{ divisions | sum(attribute='taken') }}</div>
+    <div class="text-xs font-medium text-slate-600">Slots taken</div>
+  </div>
+  <div class="rounded-xl bg-surface p-3 ring-1 ring-slate-200">
+    <div class="text-2xl font-extrabold">{{ divisions | sum(attribute='left') }}</div>
+    <div class="text-xs font-medium text-slate-600">Slots left</div>
   </div>
 </div>
 
 <section id="registrations" class="mt-6">
-  <h2 class="text-lg font-bold">Registrations</h2>
-  <nav class="mt-2 flex flex-wrap gap-2 text-sm">
-    <a href="{{ url_for('admin_event', event_id=ev.id) }}#registrations" class="rounded-full px-3 py-1 {{ 'bg-court-700 text-paper' if not status_filter else 'bg-paper ring-1 ring-slate-300' }}">All</a>
-    {% for s, n in counts.items() %}
-      <a href="{{ url_for('admin_event', event_id=ev.id, status=s) }}#registrations" class="rounded-full px-3 py-1 capitalize {{ 'bg-court-700 text-paper' if status_filter == s else 'bg-paper ring-1 ring-slate-300' }}">{{ s }} ({{ n }})</a>
+  {# ---- Division tabs: All, one per division, then + Division. They wrap onto more
+       rows instead of scrolling sideways, so every division is one tap away on a phone. ---- #}
+  <nav class="flex flex-wrap gap-2 text-sm" aria-label="Division">
+    {% set tabs = [(0, 'All divisions', pending_total)] %}
+    {% for d in divisions %}{% set _ = tabs.append((d.id, d.name, pending.get(d.id, 0))) %}{% endfor %}
+    {% for id, name, p in tabs %}
+      {% set active = div_filter == id %}
+      {% if active %}{% set cls = 'bg-court-700 text-paper shadow-sm ring-1 ring-court-700' %}
+      {% elif p %}{% set cls = 'bg-amber-50 text-ink ring-1 ring-amber-300 hover:ring-amber-400' %}
+      {% else %}{% set cls = 'bg-surface text-ink ring-1 ring-slate-300 hover:ring-court-600' %}{% endif %}
+      <a data-swap href="{{ url_for('admin_event', event_id=ev.id, div=id or None, status=status_filter or None) }}#registrations"
+         class="flex min-h-[2.75rem] items-center gap-2 rounded-lg px-3.5 py-2 font-semibold {{ cls }}"
+         {{ 'aria-current="page"' | safe if active }}>
+        {{ name }}{% if p %}<span class="{{ warn_pill }}" title="{{ p }} to review">{{ p }}</span>{% endif %}
+      </a>
     {% endfor %}
+    <a href="#new-division" class="flex min-h-[2.75rem] items-center gap-1 rounded-lg border-2 border-dashed border-court-600 px-3.5 py-2 font-semibold text-court-700 hover:bg-court-50">
+      <span aria-hidden="true" class="text-base leading-none">+</span> Division
+    </a>
   </nav>
-  {% if regs %}
-  <ul class="mt-3 space-y-3">
-    {% for r in regs %}
-    <li class="{{ tile_cls() }}">
-      <div class="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <div class="font-mono text-sm font-bold">{{ r.ref }}</div>
-          <div class="font-semibold">{{ r.p1_name }}{% if r.p2_name %} &amp; {{ r.p2_name }}{% endif %}</div>
-          <div class="text-sm text-slate-600">{{ r.division }}</div>
-          <div class="mt-1 text-sm"><a class="text-court-700 underline" href="mailto:{{ r.contact_email }}">{{ r.contact_email }}</a> · <a class="text-court-700 underline" href="tel:{{ r.contact_phone }}">{{ r.contact_phone }}</a></div>
-          <div class="mt-1 text-xs text-slate-500">Registered {{ r.created_at | manila }}{% if r.status == 'pending' %} · hold until {{ r.hold_until | manila }}{% endif %}</div>
-          {% if r.admin_note %}<div class="mt-1 text-xs text-slate-600">Note: {{ r.admin_note }}</div>{% endif %}
-        </div>
-        {{ badge(r.status) }}
-      </div>
-      <form method="post" action="{{ url_for('admin_reg_action', reg_id=r.id) }}" class="mt-3 flex flex-wrap items-center gap-2">
-        {{ csrf() }}
-        <input type="hidden" name="event_id" value="{{ ev.id }}">
-        <input type="hidden" name="status_filter" value="{{ status_filter }}">
-        <input name="note" maxlength="500" placeholder="Note (optional)" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
-        {% if r.status != 'confirmed' %}<button name="action" value="confirmed" class="{{ btn_cls() }}">Confirm paid</button>{% endif %}
-        {% if r.status not in ('rejected',) %}<button name="action" value="rejected" class="{{ btn_cls('danger') }}">Reject</button>{% endif %}
-        {% if r.status != 'confirmed' %}
-          <input type="hidden" name="hours" value="24">
-          <button name="action" value="extend" class="{{ btn_cls('secondary') }}">{{ 'Extend 24h' if r.status == 'pending' else 'Revive (24h hold)' }}</button>
-        {% endif %}
-        {% if r.status == 'confirmed' %}<button name="action" value="cancelled" class="{{ btn_cls('secondary') }}">Cancel</button>{% endif %}
-      </form>
-    </li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="mt-3 text-slate-600">No registrations{{ ' with this status' if status_filter }} yet.</p>
-  {% endif %}
-</section>
 
-<section id="divisions" class="mt-8">
-  <h2 class="text-lg font-bold">Divisions</h2>
-  <div class="mt-3 space-y-3">
-    {% for d in divisions %}
-    <form method="post" action="{{ url_for('admin_update_division', div_id=d.id) }}" class="grid grid-cols-2 items-end gap-3 {{ tile_cls() }} sm:grid-cols-5">
-      {{ csrf() }}
-      <label class="col-span-2 block text-sm font-medium">Name <span class="text-xs capitalize text-slate-500">({{ d.format }})</span>
-        <input name="name" value="{{ d.name }}" maxlength="200" class="{{ input_cls() }}">
-      </label>
-      <label class="block text-sm font-medium">Cap
-        <input name="cap" type="number" min="1" value="{{ d.cap }}" class="{{ input_cls() }}">
-      </label>
-      <label class="block text-sm font-medium">Fee (₱)
-        <input name="fee" type="number" min="0" value="{{ d.fee }}" class="{{ input_cls() }}">
-      </label>
-      <div class="col-span-2 flex items-center justify-between gap-2 sm:col-span-1 sm:flex-col sm:items-stretch">
-        <span class="text-xs text-slate-500">{{ d.taken }} taken · {{ d.left }} left</span>
-        <button class="{{ btn_cls('secondary') }}">Save</button>
-        <a href="{{ url_for('admin_bracket', div_id=d.id) }}" class="{{ btn_cls('secondary') }}">{{ 'Bracket' if d.id in bracket_formats else 'Draw bracket' }}</a>
-      </div>
-    </form>
-    {% else %}
-    <p class="text-slate-600">No divisions yet. Add one below so teams can register.</p>
-    {% endfor %}
-  </div>
-  <form method="post" action="{{ url_for('admin_add_division', event_id=ev.id) }}" class="mt-4 grid grid-cols-2 items-end gap-3 rounded-xl bg-court-50 p-4 ring-1 ring-court-100 sm:grid-cols-5">
+  {# ---- New division: hidden until "+ Division" (always shown while there are none) ---- #}
+  <form id="new-division" method="post" action="{{ url_for('admin_add_division', event_id=ev.id) }}"
+        {{ 'data-panel' if divisions }} class="scroll-mt-4 grid mt-3 grid-cols-2 items-end gap-3 rounded-xl bg-court-50 p-4 ring-1 ring-court-100 sm:grid-cols-5">
     {{ csrf() }}
     <label class="col-span-2 block text-sm font-medium">New division
       <input name="name" required maxlength="200" placeholder="Mixed Doubles 3.5" class="{{ input_cls() }}">
@@ -97,33 +128,154 @@
     <label class="block text-sm font-medium">Fee (₱)
       <input name="fee" type="number" min="0" value="0" class="{{ input_cls() }}">
     </label>
-    <div class="col-span-2 sm:col-span-5"><button class="{{ btn_cls() }}">Add division</button></div>
+    <div class="col-span-2 flex gap-2 sm:col-span-5">
+      <button class="{{ btn_cls() }}">Add division</button>
+      {% if divisions %}<a href="#registrations" data-close class="{{ btn_cls('secondary') }}">Cancel</a>{% endif %}
+    </div>
   </form>
-</section>
 
-{% if ev.payment_mode == 'bank_transfer' %}
-<section class="mt-8 {{ card_cls() }}">
-  <h2 class="text-lg font-bold">Payment QR</h2>
-  <p class="mt-1 text-sm text-slate-600">{% if has_qr %}Teams see this QR after they register.{% else %}No QR yet. Teams will only see the payment details text until you upload one.{% endif %}</p>
-  {% if has_qr %}<img src="{{ url_for('event_qr', event_id=ev.id) }}" alt="Current payment QR" class="mt-3 w-40 rounded-lg ring-1 ring-slate-200">{% endif %}
-  <form method="post" action="{{ url_for('admin_event_qr', event_id=ev.id) }}" enctype="multipart/form-data" class="mt-3 flex flex-wrap items-center gap-3">
-    {{ csrf() }}
-    <input type="file" name="qr" accept="image/png,image/jpeg,image/gif,image/webp" class="text-sm">
-    <button class="{{ btn_cls('secondary') }}">Upload</button>
-    {% if has_qr %}<button name="remove" value="1" class="{{ btn_cls('danger') }}">Remove</button>{% endif %}
-  </form>
-</section>
-{% endif %}
+  {% if not divisions %}
+  <p class="mt-3 text-slate-600">No divisions yet. Add one above so teams can register.</p>
+  {% else %}
 
-<section class="mt-6 {{ card_cls() }}">
-  <h2 class="text-lg font-bold">Event details</h2>
-  <form method="post" action="{{ url_for('admin_update_event', event_id=ev.id) }}" class="mt-3 grid gap-4 sm:grid-cols-2">
+  {# ---- Division info: one line each on "All", the full panel on a division's tab ---- #}
+  {% if cur %}
+  <div class="mt-3 rounded-xl bg-surface p-3 ring-1 ring-slate-200 sm:p-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="text-sm text-slate-600"><span class="capitalize">{{ cur.format }}</span> · ₱{{ cur.fee }} · {{ cur.taken }} of {{ cur.cap }} slots taken · {{ cur.left }} left{% if states.get(cur.id) %} · {{ status_badge(states.get(cur.id)) }}{% endif %}</div>
+      <div class="flex gap-2">
+        <a href="#edit-division" class="{{ btn_cls('secondary', 'sm') }}">Edit</a>
+        <a href="{{ url_for('admin_bracket', div_id=cur.id) }}" class="{{ btn_cls('primary' if states.get(cur.id) == 'ready' else 'secondary', 'sm') }}">{{ 'Bracket' if cur.id in bracket_formats else 'Draw bracket' }}</a>
+      </div>
+    </div>
+    <div class="mt-2">{{ fill_bar(cur) }}</div>
+    <form id="edit-division" method="post" action="{{ url_for('admin_update_division', div_id=cur.id) }}" data-panel class="mt-3 grid grid-cols-2 items-end gap-3 sm:grid-cols-4">
+      {{ csrf() }}
+      <label class="col-span-2 block text-sm font-medium">Name
+        <input name="name" value="{{ cur.name }}" maxlength="200" class="{{ input_cls() }}">
+      </label>
+      <label class="block text-sm font-medium">Cap
+        <input name="cap" type="number" min="1" value="{{ cur.cap }}" class="{{ input_cls() }}">
+      </label>
+      <label class="block text-sm font-medium">Fee (₱)
+        <input name="fee" type="number" min="0" value="{{ cur.fee }}" class="{{ input_cls() }}">
+      </label>
+      <div class="col-span-2 flex gap-2 sm:col-span-4">
+        <button class="{{ btn_cls() }}">Save division</button>
+        <a href="#registrations" data-close class="{{ btn_cls('secondary') }}">Cancel</a>
+      </div>
+    </form>
+  </div>
+  {% else %}
+  <ul class="mt-3 divide-y divide-slate-200 rounded-xl bg-surface ring-1 ring-slate-200">
+    {% for d in divisions %}
+    {% set p = pending.get(d.id, 0) %}
+    <li>
+      <a data-swap href="{{ url_for('admin_event', event_id=ev.id, div=d.id) }}#registrations" class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-3 py-2 hover:bg-slate-50 sm:grid-cols-[12rem_1fr_auto]">
+        <span class="truncate text-sm font-semibold">{{ d.name }}</span>
+        <span class="order-last col-span-2 sm:order-none sm:col-span-1">{{ fill_bar(d) }}</span>
+        <span class="whitespace-nowrap text-right text-xs text-slate-600">{% if states.get(d.id) %}{{ status_badge(states.get(d.id)) }} {% endif %}{{ d.taken }}/{{ d.cap }}{% if p %} · <span class="font-semibold text-amber-800">{{ p }} to review</span>{% endif %}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {# ---- Status tabs (for the chosen division) and Add team ---- #}
+  <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+    <nav class="flex flex-wrap gap-2 text-sm" aria-label="Status">
+      <a data-swap href="{{ url_for('admin_event', event_id=ev.id, div=div_filter or None) }}#registrations"
+         class="rounded-full px-3 py-1 {{ 'bg-court-700 text-paper' if not status_filter else 'bg-surface ring-1 ring-slate-300' }}">All ({{ total }})</a>
+      {% for s, n in counts.items() %}
+        {% if status_filter == s %}{% set cls = 'bg-court-700 text-paper' %}
+        {% elif s == 'pending' and n %}{% set cls = 'bg-amber-100 font-semibold text-amber-800 ring-1 ring-amber-300' %}
+        {% else %}{% set cls = 'bg-surface ring-1 ring-slate-300' %}{% endif %}
+        <a data-swap href="{{ url_for('admin_event', event_id=ev.id, div=div_filter or None, status=s) }}#registrations"
+           class="rounded-full px-3 py-1 capitalize {{ cls }}">{{ s }} ({{ n }})</a>
+      {% endfor %}
+    </nav>
+    <a href="#add-team" class="{{ btn_cls('primary', 'sm') }}">+ Add team</a>
+  </div>
+
+  {# ---- Add team: the organizer signs a team up for them ---- #}
+  <form id="add-team" method="post" action="{{ url_for('admin_add_registration', event_id=ev.id) }}"
+        data-panel class="scroll-mt-4 mt-3 rounded-xl bg-court-50 p-4 ring-1 ring-court-100">
     {{ csrf() }}
-    {% include "admin/_event_fields.html" %}
-    <label class="flex items-center gap-2 self-end pb-3 text-sm font-medium">
-      <input type="checkbox" name="is_open" value="1" class="h-5 w-5 rounded" {{ 'checked' if ev.is_open }}> Open for registration
-    </label>
-    <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Save event</button></div>
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="font-bold">Add a team{{ ' to ' ~ cur.name if cur }}</h3>
+      <a href="#registrations" data-close class="text-sm text-court-700 hover:underline">Cancel</a>
+    </div>
+    <p class="mt-1 text-xs text-slate-600">For teams who ask you to sign them up. The slot cap still applies. This works even while registration is closed.</p>
+    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+      {% if cur %}
+        <input type="hidden" name="division_id" value="{{ cur.id }}">
+      {% else %}
+      <label class="block text-sm font-medium sm:col-span-2">Division
+        <select name="division_id" required class="{{ input_cls() }}">
+          {% for d in divisions %}<option value="{{ d.id }}">{{ d.name }} ({{ d.format }}, {{ d.left }} left)</option>{% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <label class="block text-sm font-medium">{{ 'Full name' if cur and cur.format == 'singles' else 'Player 1 name' }}
+        <input name="p1_name" required maxlength="200" class="{{ input_cls() }}">
+      </label>
+      {% if not cur or cur.format == 'doubles' %}
+      <label class="block text-sm font-medium">Player 2 name{% if not cur %} <span class="text-xs font-normal text-slate-500">(doubles only)</span>{% endif %}
+        <input name="p2_name" maxlength="200" class="{{ input_cls() }}">
+      </label>
+      {% endif %}
+      <label class="block text-sm font-medium">Contact email
+        <input name="contact_email" type="email" required maxlength="200" class="{{ input_cls() }}" inputmode="email">
+      </label>
+      <label class="block text-sm font-medium">Contact mobile
+        <input name="contact_phone" type="tel" required maxlength="50" class="{{ input_cls() }}" inputmode="tel" placeholder="0917 123 4567">
+      </label>
+      <label class="block text-sm font-medium sm:col-span-2">Note <span class="text-xs font-normal text-slate-500">(optional)</span>
+        <input name="note" maxlength="500" class="{{ input_cls() }}" placeholder="Paid cash at the club">
+      </label>
+      <label class="flex items-start gap-2 text-sm font-medium sm:col-span-2">
+        <input type="checkbox" name="paid" value="1" class="mt-0.5 h-5 w-5 rounded"> <span>Already paid: confirm now <span class="block text-xs font-normal text-slate-500">Otherwise it waits as pending with the usual hold.</span></span>
+      </label>
+      <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Add team</button></div>
+    </div>
   </form>
+
+  {# ---- Registrations ---- #}
+  {% if regs %}
+  <ul class="mt-3 space-y-2 sm:space-y-3">
+    {% for r in regs %}
+    {% set needs_action = r.status == 'pending' %}
+    <li class="rounded-xl px-3 py-3 shadow-sm sm:p-4 {{ 'border-l-4 border-amber-400 bg-amber-50 ring-1 ring-amber-200' if needs_action else 'bg-surface ring-1 ring-slate-200' }}">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="font-semibold leading-tight">{{ r.p1_name }}{% if r.p2_name %} &amp; {{ r.p2_name }}{% endif %}</div>
+          <div class="mt-0.5 text-xs text-slate-500"><span class="font-mono font-bold text-ink">{{ r.ref }}</span>{% if not div_filter %} · {{ r.division }}{% endif %}</div>
+        </div>
+        <span class="shrink-0">{{ badge(r.status) }}</span>
+      </div>
+      <div class="mt-1 truncate text-sm"><a class="text-court-700 underline" href="mailto:{{ r.contact_email }}">{{ r.contact_email }}</a> · <a class="text-court-700 underline" href="tel:{{ r.contact_phone }}">{{ r.contact_phone }}</a></div>
+      <div class="text-xs text-slate-500">{% if needs_action %}<span class="font-semibold text-amber-800">Hold until {{ r.hold_until | manila }}</span>{% else %}Registered {{ r.created_at | manila }}{% endif %}{% if r.admin_note %} · Note: {{ r.admin_note }}{% endif %}</div>
+      <form method="post" action="{{ url_for('admin_reg_action', reg_id=r.id) }}" class="mt-2 flex flex-wrap items-center gap-1.5 sm:gap-2">
+        {{ csrf() }}
+        <input type="hidden" name="event_id" value="{{ ev.id }}">
+        <input type="hidden" name="div_filter" value="{{ div_filter or '' }}">
+        <input type="hidden" name="status_filter" value="{{ status_filter }}">
+        <input name="note" maxlength="500" placeholder="Note (optional)" class="w-full rounded-lg border border-slate-300 bg-surface px-3 py-1.5 text-sm sm:w-auto sm:min-w-0 sm:flex-1 sm:py-2">
+        {% if r.status != 'confirmed' %}<button name="action" value="confirmed" class="{{ btn_cls('primary', 'sm') }}">Confirm paid</button>{% endif %}
+        {% if r.status not in ('rejected',) %}<button name="action" value="rejected" class="{{ btn_cls('danger', 'sm') }}">Reject</button>{% endif %}
+        {% if r.status != 'confirmed' %}
+          <input type="hidden" name="hours" value="24">
+          <button name="action" value="extend" class="{{ btn_cls('secondary', 'sm') }}">{{ 'Extend 24h' if r.status == 'pending' else 'Revive (24h hold)' }}</button>
+        {% endif %}
+        {% if r.status == 'confirmed' %}<button name="action" value="cancelled" class="{{ btn_cls('secondary', 'sm') }}">Cancel</button>{% endif %}
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="mt-3 text-slate-600">No registrations{{ ' with this status' if status_filter }}{{ ' in ' ~ cur.name if cur }} yet.</p>
+  {% endif %}
+  {% endif %}
 </section>
+</div>
 {% endblock %}
