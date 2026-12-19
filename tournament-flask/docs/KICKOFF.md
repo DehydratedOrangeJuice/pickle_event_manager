@@ -1,9 +1,9 @@
 # Kickoff
 
 ## Design brief (fill this in before the first session)
-- Event / league name:
+- Event / league name: Pikol Bacolod Events
 - Logo file (put it in `static/`):
-- Brand colors (hex): primary ____  accent ____  background ____
+- Brand colors (hex): primary #13365E  background #F8F8F8 (set 2026-12-19; Tailwind `court-700`/`court-900` and `paper` in templates/base.html)
 - Font preference (or "pick something sporty and readable"):
 - Websites whose look I like (2-3 links):
 - Tone (e.g. friendly, competitive, clean):

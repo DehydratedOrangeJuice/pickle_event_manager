@@ -3,21 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Pikol Event Manager{% endblock %}</title>
+  <title>{% block title %}Pikol Bacolod Events{% endblock %}</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = { theme: { extend: { colors: {
-      court: { 50:'#ecfdf5', 100:'#d1fae5', 600:'#059669', 700:'#047857', 800:'#065f46', 900:'#064e3b' },
-      ball: '#d9f99d', ink: '#0f172a'
+      court: { 50:'#eef3f9', 100:'#dbe5f1', 600:'#1f4b7f', 700:'#13365E', 800:'#0f2c4d', 900:'#13365E' },
+      paper: '#F8F8F8', ball: '#d9f99d', ink: '#0f172a'
     } } } };
   </script>
 </head>
-<body class="min-h-screen bg-slate-50 text-ink antialiased">
-  <header class="bg-court-900 text-white">
+<body class="min-h-screen bg-paper text-ink antialiased">
+  <header class="bg-court-900 text-paper">
     <div class="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
       <a href="{{ url_for('home') }}" class="flex items-center gap-2 text-lg font-extrabold tracking-tight">
-        <span class="inline-block h-6 w-6 rounded-full bg-ball ring-2 ring-white/40" aria-hidden="true"></span>
-        Pikol
+        <span class="inline-block h-6 w-6 rounded-full bg-ball ring-2 ring-paper/40" aria-hidden="true"></span>
+        Pikol Bacolod Events
       </a>
       <nav class="flex items-center gap-4 text-sm font-medium">
         <a href="{{ url_for('status') }}" class="hover:text-ball">Check my status</a>
