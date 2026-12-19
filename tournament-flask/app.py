@@ -14,6 +14,7 @@ from flask import (Flask, Response, abort, flash, redirect, render_template, req
                    session, url_for)
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+import brackets as bk
 import db
 import security as sec
 
@@ -83,6 +84,18 @@ def _register_cli(app):
             ref, _ = db.register(ev, div, p1, f"team{i}@example.com", f"0917 000 00{i:02d}", p2)
             if i == 1:
                 db.set_status(db.get_by_ref(ref)["id"], "confirmed", "Paid via GCash")
+        # Men's doubles: six paid teams and a drawn bracket with the first results in
+        more = [("Hugo Lim", "Ivan Sy"), ("Jon Uy", "Ken Ong"), ("Leo Chua", "Max Yu"),
+                ("Nico Dy", "Oli Co"), ("Paolo Ko", "Quin Ang")]
+        for i, (p1, p2) in enumerate(more, start=10):
+            ref, _ = db.register(ev, mens, p1, f"team{i}@example.com", f"0917 000 00{i:02d}", p2)
+        for t in db.list_registrations(ev):
+            if t["division_id"] == mens:
+                db.set_status(t["id"], "confirmed", "Paid")
+        db.create_bracket(mens, "double_elim")
+        for m in db.get_bracket(mens)["matches"][:4]:
+            if m["state"] == "ready":
+                db.record_result(mens, m["id"], 1, "11-7, 11-8")
         print(f"Demo event {ev} added. Open http://127.0.0.1:5000/e/{ev}")
 
 
@@ -105,7 +118,7 @@ def _register_helpers(app):
     @app.context_processor
     def _globals():
         return {"csrf_token": sec.csrf_token, "is_admin": session.get("admin") is True,
-                "payment_labels": PAYMENT_LABELS}
+                "payment_labels": PAYMENT_LABELS, "bracket_labels": bk.FORMATS}
 
     @app.template_filter("manila")
     def _manila(dt, fmt="%b %d, %Y %I:%M %p"):
@@ -142,6 +155,39 @@ def _event_or_404(event_id):
     return ev
 
 
+def _event_division_or_404(event_id, div_id):
+    ev = _event_or_404(event_id)
+    dv = db.get_division(div_id)
+    if not dv or dv["event_id"] != ev["id"]:
+        abort(404, "Division not found.")
+    return ev, dv
+
+
+def _division_or_404(div_id):
+    dv = db.get_division(div_id)
+    if not dv:
+        abort(404, "Division not found.")
+    return _event_or_404(dv["event_id"]), dv
+
+
+def _bracket_sections(b):
+    """Group a bracket's matches for the page: [(section title, [(round name, [match])])]."""
+    titles = {"W": "Winners bracket", "L": "Losers bracket", "F": "Finals"}
+    if b["format"] == "single_elim":
+        titles["W"] = None
+    out = []
+    for side in ("W", "L", "F"):
+        rounds = {}
+        for m in b["matches"]:
+            if m["side"] == side:
+                rounds.setdefault(m["round"], []).append(m)
+        if rounds:
+            out.append((titles[side], [(bk.round_name(b["format"], side, r, b["size"]),
+                                        sorted(ms, key=lambda m: m["pos"]))
+                                       for r, ms in sorted(rounds.items())]))
+    return out
+
+
 def _int(value, default=None, lo=None, hi=None):
     try:
         n = int(str(value).strip())
@@ -167,14 +213,20 @@ def _register_public_routes(app):
     @app.get("/e/<int:event_id>")
     def event_page(event_id):
         ev = _event_or_404(event_id)
-        return render_template("event.html", ev=ev, divisions=db.list_divisions(event_id))
+        return render_template("event.html", ev=ev, divisions=db.list_divisions(event_id),
+                               bracket_formats=db.bracket_formats(event_id))
+
+    @app.get("/e/<int:event_id>/bracket/<int:div_id>")
+    def bracket_page(event_id, div_id):
+        ev, dv = _event_division_or_404(event_id, div_id)
+        b = db.get_bracket(div_id)
+        if not b:
+            abort(404, "This division has no bracket yet.")
+        return render_template("bracket.html", ev=ev, dv=dv, b=b, sections=_bracket_sections(b))
 
     @app.route("/e/<int:event_id>/register/<int:div_id>", methods=["GET", "POST"])
     def register(event_id, div_id):
-        ev = _event_or_404(event_id)
-        dv = db.get_division(div_id)
-        if not dv or dv["event_id"] != ev["id"]:
-            abort(404, "Division not found.")
+        ev, dv = _event_division_or_404(event_id, div_id)
         form = request.form if request.method == "POST" else {}
         if request.method == "POST":
             ip = sec.client_ip()
@@ -297,6 +349,7 @@ def _register_admin_routes(app):
         if status_filter in db.STATUSES:
             regs = [r for r in regs if r["status"] == status_filter]
         return render_template("admin/event.html", ev=ev, divisions=db.list_divisions(event_id),
+                               bracket_formats=db.bracket_formats(event_id),
                                regs=regs, counts=counts, status_filter=status_filter,
                                has_qr=db.has_event_qr(event_id),
                                hold_choices=HOLD_CHOICES)
@@ -371,6 +424,53 @@ def _register_admin_routes(app):
         flash(err or "Saved.", "error" if err else "ok")
         back = url_for("admin_event", event_id=event_id, status=f.get("status_filter") or None)
         return redirect(back + "#registrations")
+
+    @app.get("/admin/d/<int:div_id>/bracket")
+    @admin_required
+    def admin_bracket(div_id):
+        ev, dv = _division_or_404(div_id)
+        b = db.get_bracket(div_id)
+        return render_template("admin/bracket.html", ev=ev, dv=dv, b=b,
+                               sections=_bracket_sections(b) if b else [],
+                               teams=[] if b else db.confirmed_teams(div_id))
+
+    @app.post("/admin/d/<int:div_id>/bracket")
+    @admin_required
+    def admin_create_bracket(div_id):
+        _division_or_404(div_id)
+        f = request.form
+        teams = db.confirmed_teams(div_id)
+        # Seed numbers from the form; ties and blanks keep registration order.
+        order = sorted(range(len(teams)),
+                       key=lambda i: (_int(f.get(f"seed_{teams[i]['id']}"), 10_000, 1, 10_000), i))
+        _, err = db.create_bracket(div_id, f.get("format"), [teams[i]["id"] for i in order],
+                                   shuffle=bool(f.get("shuffle")))
+        flash(err or "Bracket drawn. Record results as matches finish.", "error" if err else "ok")
+        return redirect(url_for("admin_bracket", div_id=div_id))
+
+    @app.post("/admin/d/<int:div_id>/bracket/delete")
+    @admin_required
+    def admin_delete_bracket(div_id):
+        _division_or_404(div_id)
+        if not request.form.get("confirm"):
+            flash("Tick the box to confirm. Deleting the bracket removes all its results.", "error")
+        else:
+            db.delete_bracket(div_id)
+            flash("Bracket deleted. You can draw a new one.", "ok")
+        return redirect(url_for("admin_bracket", div_id=div_id))
+
+    @app.post("/admin/d/<int:div_id>/m/<int:match_id>")
+    @admin_required
+    def admin_match(div_id, match_id):
+        _division_or_404(div_id)
+        f = request.form
+        if f.get("action") == "clear":
+            err = db.clear_result(div_id, match_id)
+        else:
+            winner = None if f.get("action") == "score" else _int(f.get("winner"), 0)
+            err = db.record_result(div_id, match_id, winner, _clean(f.get("score"), 60))
+        flash(err or "Result saved.", "error" if err else "ok")
+        return redirect(url_for("admin_bracket", div_id=div_id) + f"#m{match_id}")
 
     @app.get("/admin/e/<int:event_id>/export.csv")
     @admin_required

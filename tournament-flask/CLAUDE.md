@@ -1,6 +1,6 @@
 # Pikol Event Manager (Flask)
 
-Registration and (later) brackets for local pickleball events run by Lloyd.
+Registration and brackets for local pickleball events run by Lloyd.
 A team registers for a division; the organizer confirms or rejects each entry by hand.
 Payments are handled OUTSIDE the app (bank transfer / over the counter). The app only shows the event's payment QR.
 
@@ -46,12 +46,15 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 - Agreed db.py changes done 2026-12-19: `contact_email` / `contact_phone`, 24h hold default, per-event QR (`save_event_qr` / `get_event_qr` / `delete_event_qr`, asset `qr:<event_id>`), cap re-check when reviving expired/rejected/cancelled entries (`extend_hold` and `set_status`), env-only `secret()`.
 - `register(event_id, division_id, p1_name, contact_email, contact_phone, p2_name=None)`. Doubles requires `p2_name`.
 - MVP additions 2026-12-19: `events.payment_note` (text shown next to the QR), `events.organizer`, `events.organizer_contact`, `events.payment_mode` (`PAYMENT_MODES`), `get_event`, `get_division`, `add_event` returns the new id, `set_status` rejects unknown statuses, `register` limits a contact to `MAX_PENDING_PER_CONTACT` (3) pending entries per event (same email or phone).
+- Brackets (2026-12-19): `brackets.py` holds the bracket shapes and result logic with no database code; `db.py` stores them in two new tables, `brackets` (one per division, optional) and `matches`. Each match slot is a draw slot (seeded team, or a bye) or is fed by an earlier match's winner/loser (`src1_id`/`src1_kind`). `brackets.resolve()` works out every team from the draw plus the recorded `winner_id`s, so corrections flow through. Functions: `confirmed_teams`, `create_bracket`, `get_bracket`, `delete_bracket`, `record_result`, `clear_result`, `bracket_formats`.
+- Bracket rules: only `confirmed` teams go in, drawn by seed number (or random draw); top seeds get the byes. Single elimination needs 2+ teams, double elimination 3+ (max 128). Double elimination has a reset final, played only if the losers-bracket team wins the grand final. A result can't be changed or cleared while a later match fed by it has a result. The public bracket shows names only.
 - No migrations: `create_all` won't change existing tables. A `pikol.db` made before 2026-12-19 lacks `payment_note`, `organizer`, `organizer_contact`, `payment_mode`: delete it, or add the columns with `ALTER TABLE events ADD COLUMN ...` if it has data you want.
 
 ## App layout
-- `app.py`: app factory, public routes (`/`, `/e/<id>`, `/e/<id>/register/<div>`, `/r/<ref>`, `/status`, `/qr/<id>`, `/privacy`), admin routes under `/admin`, `seed-demo` CLI command.
+- `app.py`: app factory, public routes (`/`, `/e/<id>`, `/e/<id>/register/<div>`, `/e/<id>/bracket/<div>`, `/r/<ref>`, `/status`, `/qr/<id>`, `/privacy`), admin routes under `/admin` (bracket: `/admin/d/<div>/bracket`), `seed-demo` CLI command.
+- `brackets.py`: bracket shapes, seeding, byes, match numbers and round names (pure Python, unit-tested).
 - `security.py`: CSRF token, in-memory rate limits (register 10/10 min per IP, login 5 wrong per 15 min), image checks, CSV escaping. Limits are per process.
-- `templates/`: Jinja + Tailwind. `_macros.html` holds the status badge, CSRF field and button/input classes (import `with context`).
+- `templates/`: Jinja + Tailwind. `_bracket.html` draws a bracket for both the public and admin pages. `_macros.html` holds the status badge, CSRF field and button/input classes (import `with context`).
 
 ## Security requirements (checklist, implement before launch)
 - [x] CSRF protection on all forms
@@ -70,7 +73,6 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 - Ask before adding a new dependency.
 - Make small changes and run `py -m pytest` before saying something is done.
 - Never commit `.env` or any `*.db` file. Never touch production data.
-- Don't start brackets until registration and admin are finished; build them on a separate branch.
 
 ## Roadmap
 1. ~~`db.py` changes~~ (done 2026-12-19)
@@ -78,7 +80,7 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 3. ~~Admin (login, confirm/reject/extend, events/divisions/caps, per-event QR upload, CSV)~~ (MVP 2026-12-19)
 4. Security checklist above (two launch items left)
 5. Render deployment config (gunicorn start command, env vars)
-6. Brackets, optional per event, in this order: single elimination, double elimination, round robin, double round robin
+6. Brackets, optional per division: ~~single elimination~~, ~~double elimination~~ (2026-12-19), then round robin, double round robin
 7. Later: email the reference code to the team contact (needs a mail service; ask first)
 8. Stretch: league play (teams with a min/max player count, schedule, results, standings); per-event admins
 

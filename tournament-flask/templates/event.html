@@ -39,6 +39,9 @@
     {% if ev.is_open and d.left > 0 %}
       <a href="{{ url_for('register', event_id=ev.id, div_id=d.id) }}" class="mt-4 {{ btn_cls() }}">Register</a>
     {% endif %}
+    {% if d.id in bracket_formats %}
+      <a href="{{ url_for('bracket_page', event_id=ev.id, div_id=d.id) }}" class="mt-2 {{ btn_cls('secondary') }}">View bracket</a>
+    {% endif %}
   </div>
   {% endfor %}
 </div>
