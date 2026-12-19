@@ -1,0 +1,295 @@
+import re
+
+import pytest
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+@pytest.fixture()
+def app(db, monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", "test-secret")
+    monkeypatch.setenv("ADMIN_PASSWORD", "letmein")
+    import app as appmod
+    for lim in (appmod.register_limiter, appmod.lookup_limiter, appmod.login_limiter):
+        lim.hits.clear()
+    monkeypatch.setattr(appmod.time, "sleep", lambda s: None)
+    application = appmod.create_app({"TESTING": True})
+    return application
+
+
+@pytest.fixture()
+def client(app):
+    return app.test_client()
+
+
+def token(client):
+    client.get("/status")
+    with client.session_transaction() as s:
+        return s["csrf_token"]
+
+
+def post(client, url, data=None, **kw):
+    data = dict(data or {})
+    data.setdefault("csrf_token", token(client))
+    return client.post(url, data=data, **kw)
+
+
+def login(client, pw="letmein"):
+    return post(client, "/admin/login", {"password": pw})
+
+
+@pytest.fixture()
+def event(db):
+    ev_id = db.add_event("Pikol Open", "Jan 25, 2027", "Court A", 24, "GCash 0917")
+    db.add_division(ev_id, "Mixed 3.5", "doubles", 2, 500)
+    db.add_division(ev_id, "Open Singles", "singles", 4, 300)
+    divs = db.list_divisions(ev_id)
+    return ev_id, divs[0]["id"], divs[1]["id"]
+
+
+def team(**over):
+    d = {"p1_name": "Ana", "p2_name": "Ben", "contact_email": "ana@example.com",
+         "contact_phone": "0917 111 2222", "consent": "1"}
+    d.update(over)
+    return d
+
+
+# ---- public ----
+
+def test_home_lists_open_events_only(client, db, event):
+    db.add_event("Closed Cup", "Feb", "Court B")
+    closed = db.list_events()[0]["id"]
+    db.set_event(closed, is_open=0)
+    html = client.get("/").get_data(as_text=True)
+    assert "Pikol Open" in html and "Closed Cup" not in html
+
+
+def test_event_page_shows_slots_left(client, event):
+    ev_id, _, _ = event
+    html = client.get(f"/e/{ev_id}").get_data(as_text=True)
+    assert "Mixed 3.5" in html and "2 left" in html
+
+
+def test_register_flow_shows_ref_qr_and_hides_contact(client, db, event):
+    ev_id, dbl, _ = event
+    db.save_event_qr(ev_id, PNG)
+    r = post(client, f"/e/{ev_id}/register/{dbl}", team())
+    assert r.status_code == 302
+    page = client.get(r.headers["Location"]).get_data(as_text=True)
+    ref = re.search(r"PK-[A-Z0-9]{8}", page).group(0)
+    assert "You&#39;re registered" in page or "You're registered" in page
+    assert f"/qr/{ev_id}" in page and "GCash 0917" in page and "₱500" in page
+    assert "ana@example.com" not in page and "0917 111 2222" not in page
+    again = client.get(f"/r/{ref.lower()}").get_data(as_text=True)
+    assert "Ana" in again and "registered" not in again.split("Reference code")[0].lower()
+
+
+def test_status_lookup_redirects_and_adds_prefix(client, db, event):
+    ev_id, _, sgl = event
+    ref, _ = db.register(ev_id, sgl, "Solo", "s@example.com", "0918")
+    r = post(client, "/status", {"ref": ref[3:].lower()})
+    assert r.headers["Location"].endswith(f"/r/{ref}")
+    assert client.get("/r/PK-NOPE1234").status_code == 404
+
+
+def test_register_needs_consent(client, db, event):
+    ev_id, dbl, _ = event
+    r = post(client, f"/e/{ev_id}/register/{dbl}", team(consent=""))
+    assert r.status_code == 200 and "privacy notice" in r.get_data(as_text=True)
+    assert db.list_divisions(ev_id)[0]["taken"] == 0
+
+
+def test_register_shows_db_errors_and_keeps_input(client, event):
+    ev_id, dbl, _ = event
+    r = post(client, f"/e/{ev_id}/register/{dbl}", team(p2_name=""))
+    html = r.get_data(as_text=True)
+    assert "partner" in html and 'value="ana@example.com"' in html
+
+
+def test_singles_ignores_partner(client, db, event):
+    ev_id, _, sgl = event
+    post(client, f"/e/{ev_id}/register/{sgl}", team(p2_name="Sneaky"))
+    assert db.list_registrations(ev_id)[0]["p2_name"] is None
+
+
+def test_honeypot_blocks_bots(client, db, event):
+    ev_id, dbl, _ = event
+    r = post(client, f"/e/{ev_id}/register/{dbl}", team(website="http://spam"))
+    assert r.status_code == 400 and db.list_divisions(ev_id)[0]["taken"] == 0
+
+
+def test_post_without_csrf_is_rejected(client, db, event):
+    ev_id, dbl, _ = event
+    r = client.post(f"/e/{ev_id}/register/{dbl}", data=team())
+    assert r.status_code == 400 and db.list_divisions(ev_id)[0]["taken"] == 0
+    r = client.post(f"/e/{ev_id}/register/{dbl}", data=dict(team(), csrf_token="forged"))
+    assert r.status_code == 400
+
+
+def test_register_rate_limit(client, db, event):
+    ev_id, _, _ = event
+    db.add_division(ev_id, "Big", "singles", 100, 0)
+    big = db.list_divisions(ev_id)[-1]["id"]
+    codes = [post(client, f"/e/{ev_id}/register/{big}",
+                  team(contact_email=f"p{i}@example.com", contact_phone=f"09{i}")).status_code
+             for i in range(11)]
+    assert codes[:10] == [302] * 10 and codes[10] == 429
+
+
+def test_pending_limit_per_contact(db, event):
+    ev_id, _, sgl = event
+    for i in range(3):
+        assert db.register(ev_id, sgl, f"P{i}", "same@example.com", f"0{i}")[1] is None
+    ref, err = db.register(ev_id, sgl, "P4", "SAME@example.com", "099")
+    assert ref is None and "unpaid" in err
+
+
+def test_wrong_division_for_event_is_404(client, db, event):
+    ev_id, dbl, _ = event
+    other = db.add_event("Other", "", "")
+    assert client.get(f"/e/{other}/register/{dbl}").status_code == 404
+
+
+def test_ref_codes_are_long_and_readable(db, event):
+    ev_id, _, sgl = event
+    ref, _ = db.register(ev_id, sgl, "P", "p@example.com", "0917")
+    assert re.fullmatch(r"PK-[A-HJKMNP-Z2-9]{8}", ref)
+
+
+# ---- admin ----
+
+def test_admin_requires_login(client, event):
+    ev_id, _, _ = event
+    for url in ("/admin", f"/admin/e/{ev_id}", f"/admin/e/{ev_id}/export.csv"):
+        r = client.get(url)
+        assert r.status_code == 302 and "/admin/login" in r.headers["Location"]
+    r = post(client, f"/admin/e/{ev_id}/divisions", {"name": "X", "format": "singles", "cap": 2, "fee": 0})
+    assert r.status_code == 302 and "/admin/login" in r.headers["Location"]
+
+
+def test_admin_login_wrong_password_then_lockout(client):
+    for _ in range(5):
+        assert "Wrong password" in login(client, "nope").get_data(as_text=True)
+    assert login(client, "letmein").status_code == 429
+
+
+def test_admin_login_works_and_ignores_offsite_next(client):
+    r = post(client, "/admin/login?next=//evil.example", {"password": "letmein"})
+    assert r.headers["Location"].endswith("/admin")
+    assert client.get("/admin").status_code == 200
+
+
+def test_admin_create_event_and_division(client, db):
+    login(client)
+    r = post(client, "/admin/events", {"name": "New Cup", "event_date": "Mar 1", "venue": "Gym",
+                                        "hold_hours": "48", "payment_note": "Pay at desk"})
+    ev_id = int(r.headers["Location"].rsplit("/", 1)[1])
+    ev = db.get_event(ev_id)
+    assert ev["hold_hours"] == 48 and ev["payment_note"] == "Pay at desk"
+    post(client, f"/admin/e/{ev_id}/divisions", {"name": "Men's", "format": "doubles", "cap": "8", "fee": "600"})
+    dv = db.list_divisions(ev_id)[0]
+    assert (dv["name"], dv["cap"], dv["fee"], dv["format"]) == ("Men's", 8, 600, "doubles")
+    post(client, f"/admin/d/{dv['id']}", {"name": "Men's A", "cap": "10", "fee": "650"})
+    assert db.get_division(dv["id"])["cap"] == 10
+
+
+def test_admin_rejects_bad_division_values(client, db, event):
+    ev_id, _, _ = event
+    login(client)
+    post(client, f"/admin/e/{ev_id}/divisions", {"name": "Bad", "format": "league", "cap": "8", "fee": "0"})
+    post(client, f"/admin/e/{ev_id}/divisions", {"name": "Bad", "format": "singles", "cap": "0", "fee": "0"})
+    assert len(db.list_divisions(ev_id)) == 2
+
+
+def test_admin_close_event(client, db, event):
+    ev_id, dbl, _ = event
+    login(client)
+    post(client, f"/admin/e/{ev_id}", {"name": "Pikol Open", "hold_hours": "24"})
+    assert db.get_event(ev_id)["is_open"] == 0
+    assert "closed" in client.get(f"/e/{ev_id}").get_data(as_text=True)
+
+
+def test_admin_confirm_reject_extend(client, db, event):
+    ev_id, dbl, _ = event
+    ref, _ = db.register(ev_id, dbl, "A", "a@example.com", "01", "B")
+    reg = db.get_by_ref(ref)
+    login(client)
+    page = client.get(f"/admin/e/{ev_id}").get_data(as_text=True)
+    assert "a@example.com" in page  # admin sees the contact
+    post(client, f"/admin/reg/{reg['id']}", {"action": "confirmed", "event_id": ev_id, "note": "GCash 123"})
+    r = db.get_by_ref(ref)
+    assert r["status"] == "confirmed" and r["admin_note"] == "GCash 123"
+    post(client, f"/admin/reg/{reg['id']}", {"action": "rejected", "event_id": ev_id})
+    assert db.get_by_ref(ref)["status"] == "rejected"
+    post(client, f"/admin/reg/{reg['id']}", {"action": "extend", "hours": "24", "event_id": ev_id})
+    assert db.get_by_ref(ref)["status"] == "pending"
+    r = post(client, f"/admin/reg/{reg['id']}", {"action": "drop table", "event_id": ev_id})
+    assert db.get_by_ref(ref)["status"] == "pending"
+
+
+def test_admin_confirm_full_division_shows_error(client, db, event):
+    ev_id, dbl, _ = event
+    ref, _ = db.register(ev_id, dbl, "A", "a@example.com", "01", "B")
+    reg = db.get_by_ref(ref)
+    db.set_status(reg["id"], "rejected")
+    db.register(ev_id, dbl, "C", "c@example.com", "02", "D")
+    db.register(ev_id, dbl, "E", "e@example.com", "03", "F")
+    login(client)
+    r = post(client, f"/admin/reg/{reg['id']}", {"action": "confirmed", "event_id": ev_id}, follow_redirects=True)
+    assert "full" in r.get_data(as_text=True).lower()
+    assert db.get_by_ref(ref)["status"] == "rejected"
+
+
+def test_qr_upload_validates_images(client, db, event):
+    import io
+    ev_id, _, _ = event
+    login(client)
+    post(client, f"/admin/e/{ev_id}/qr", {"qr": (io.BytesIO(b"<script>alert(1)</script>"), "x.png")},
+         content_type="multipart/form-data")
+    assert db.get_event_qr(ev_id) is None
+    post(client, f"/admin/e/{ev_id}/qr", {"qr": (io.BytesIO(PNG), "qr.png")}, content_type="multipart/form-data")
+    r = client.get(f"/qr/{ev_id}")
+    assert r.status_code == 200 and r.mimetype == "image/png" and r.data == PNG
+    post(client, f"/admin/e/{ev_id}/qr", {"remove": "1"})
+    assert client.get(f"/qr/{ev_id}").status_code == 404
+
+
+def test_site_qr_is_fallback(client, db, event):
+    import io
+    ev_id, _, _ = event
+    login(client)
+    post(client, "/admin/site-qr", {"qr": (io.BytesIO(PNG), "qr.png")}, content_type="multipart/form-data")
+    assert client.get(f"/qr/{ev_id}").status_code == 200
+    post(client, "/admin/site-qr", {"remove": "1"})
+    assert client.get(f"/qr/{ev_id}").status_code == 404
+
+
+def test_qr_upload_size_limit(client, db, event):
+    import io
+    ev_id, _, _ = event
+    login(client)
+    big = PNG + b"\x00" * (2 * 1024 * 1024)
+    post(client, f"/admin/e/{ev_id}/qr", {"qr": (io.BytesIO(big), "qr.png")}, content_type="multipart/form-data")
+    assert db.get_event_qr(ev_id) is None
+
+
+def test_csv_export_neutralises_formulas(client, db, event):
+    ev_id, dbl, _ = event
+    db.register(ev_id, dbl, "=HYPERLINK(\"http://x\")", "a@example.com", "+639171112222", "@B")
+    login(client)
+    r = client.get(f"/admin/e/{ev_id}/export.csv")
+    text = r.get_data(as_text=True)
+    assert r.mimetype == "text/csv"
+    assert "'=HYPERLINK" in text and "'+639171112222" in text and "'@B" in text
+
+
+def test_logout_clears_admin(client):
+    login(client)
+    post(client, "/admin/logout")
+    assert client.get("/admin").status_code == 302
+
+
+def test_security_headers(client):
+    r = client.get("/")
+    assert r.headers["X-Frame-Options"] == "DENY"
+    assert r.headers["X-Content-Type-Options"] == "nosniff"

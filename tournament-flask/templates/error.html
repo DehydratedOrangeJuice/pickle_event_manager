@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} · Pikol{% endblock %}
+{% block content %}
+<div class="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200">
+  <div class="text-4xl font-extrabold text-court-700">{{ code }}</div>
+  <p class="mt-2 text-slate-700">{{ message }}</p>
+  <a href="{{ url_for('home') }}" class="mt-4 inline-block text-sm text-court-700 underline">Back to events</a>
+</div>
+{% endblock %}

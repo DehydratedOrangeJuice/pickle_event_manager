@@ -7,6 +7,10 @@ from sqlalchemy import (create_engine, MetaData, Table, Column, Integer, String,
 DEFAULT_HOLD_HOURS = 24
 GLOBAL_QR = "qr"            # site-wide payment QR, used when an event has none
 INACTIVE = ("expired", "rejected", "cancelled")  # statuses that don't hold a slot
+STATUSES = ("pending", "confirmed", "rejected", "expired", "cancelled")
+MAX_PENDING_PER_CONTACT = 3  # spam guard: pending entries one email/phone may hold per event
+REF_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L: easy to read out loud
+REF_LENGTH = 8  # 31^8 ≈ 850 billion codes, not guessable
 
 def secret(name, default=None):
     return os.environ.get(name, default)
@@ -21,7 +25,8 @@ events = Table("events", meta,
     Column("event_date", String(50)),
     Column("venue", String(200)),
     Column("hold_hours", Integer, default=DEFAULT_HOLD_HOURS),   # how long a pending registration holds its slot
-    Column("is_open", Integer, default=1))
+    Column("is_open", Integer, default=1),
+    Column("payment_note", Text))  # e.g. "GCash 0917 123 4567 (Juan D.)", shown next to the QR
 divisions = Table("divisions", meta,
     Column("id", Integer, primary_key=True),
     Column("event_id", ForeignKey("events.id"), nullable=False),
@@ -64,10 +69,26 @@ def _taken(conn, division_id):
         registrations.c.status.in_(["pending", "confirmed"]))).scalar()
 
 # ---- events / divisions ----
-def add_event(name, date, venue, hold_hours=DEFAULT_HOLD_HOURS):
+def add_event(name, date, venue, hold_hours=DEFAULT_HOLD_HOURS, payment_note=None):
+    """Returns the new event's id."""
     with engine().begin() as c:
-        c.execute(insert(events).values(name=name, event_date=date, venue=venue,
-                                        hold_hours=hold_hours or DEFAULT_HOLD_HOURS, is_open=1))
+        res = c.execute(insert(events).values(name=name, event_date=date, venue=venue,
+                                              hold_hours=hold_hours or DEFAULT_HOLD_HOURS, is_open=1,
+                                              payment_note=payment_note))
+        return res.inserted_primary_key[0]
+
+def new_ref():
+    return "PK-" + "".join(secrets.choice(REF_ALPHABET) for _ in range(REF_LENGTH))
+
+def get_event(event_id):
+    with engine().connect() as c:
+        r = c.execute(select(events).where(events.c.id == event_id)).mappings().first()
+        return dict(r) if r else None
+
+def get_division(div_id):
+    with engine().connect() as c:
+        r = c.execute(select(divisions).where(divisions.c.id == div_id)).mappings().first()
+        return dict(r) if r else None
 
 def set_event(event_id, **vals):
     with engine().begin() as c:
@@ -132,7 +153,14 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
             p2_name = None
         if _taken(c, division_id) >= dv["cap"]:
             return None, "Sorry, this division just filled up."
-        ref = "PK-" + secrets.token_hex(3).upper()
+        same_contact = c.execute(select(func.count()).select_from(registrations).where(
+            registrations.c.event_id == event_id, registrations.c.status == "pending",
+            or_(func.lower(registrations.c.contact_email) == contact_email.lower(),
+                registrations.c.contact_phone == contact_phone))).scalar()
+        if same_contact >= MAX_PENDING_PER_CONTACT:
+            return None, ("This contact already has several unpaid entries for this event. "
+                          "Please pay for those first, or contact the organizer.")
+        ref = new_ref()
         c.execute(insert(registrations).values(
             ref=ref, event_id=event_id, division_id=division_id,
             p1_name=p1_name, p2_name=p2_name,
@@ -142,13 +170,16 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
         return ref, None
 
 def get_by_ref(ref):
+    ref = (ref or "").strip().upper()
+    if not ref or len(ref) > 20:
+        return None
     with engine().begin() as c:
         _expire(c)
         r = c.execute(select(registrations, divisions.c.name.label("division"),
                              divisions.c.fee, events.c.name.label("event"))
                       .join(divisions, divisions.c.id == registrations.c.division_id)
                       .join(events, events.c.id == registrations.c.event_id)
-                      .where(registrations.c.ref == ref.strip().upper())).mappings().first()
+                      .where(registrations.c.ref == ref)).mappings().first()
         return dict(r) if r else None
 
 def list_registrations(event_id):
@@ -163,6 +194,8 @@ def list_registrations(event_id):
 def set_status(reg_id, status, note=None):
     """Returns an error string or None.
     Moving an expired/rejected/cancelled entry back to pending or confirmed re-checks the cap."""
+    if status not in STATUSES:
+        return "Unknown status."
     with engine().begin() as c:
         _expire(c)
         r = c.execute(select(registrations).where(registrations.c.id == reg_id)).mappings().first()
@@ -205,6 +238,10 @@ def save_asset(name, data):
         c.execute(delete(assets).where(assets.c.name == name))
         c.execute(insert(assets).values(name=name, data=data))
 
+def delete_asset(name):
+    with engine().begin() as c:
+        c.execute(delete(assets).where(assets.c.name == name))
+
 def get_asset(name):
     with engine().connect() as c:
         r = c.execute(select(assets.c.data).where(assets.c.name == name)).first()
@@ -218,8 +255,10 @@ def save_event_qr(event_id, data):
 
 def delete_event_qr(event_id):
     """Remove an event's own QR so it falls back to the site-wide one."""
-    with engine().begin() as c:
-        c.execute(delete(assets).where(assets.c.name == _event_qr_name(event_id)))
+    delete_asset(_event_qr_name(event_id))
+
+def has_own_event_qr(event_id):
+    return get_asset(_event_qr_name(event_id)) is not None
 
 def get_event_qr(event_id):
     """The event's own payment QR, else the site-wide QR, else None."""

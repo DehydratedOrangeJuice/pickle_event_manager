@@ -20,7 +20,8 @@ py -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 copy .env.example .env        # then edit values
-flask --app app run --debug   # http://127.0.0.1:5000
+flask --app app seed-demo     # optional: sample event + teams in the local pikol.db
+flask --app app run --debug   # http://127.0.0.1:5000  (admin: /admin, password = ADMIN_PASSWORD)
 py -m pytest                  # run after EVERY change to db.py or business rules
 py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 ```
@@ -43,17 +44,25 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 ## Data layer notes
 - Agreed db.py changes done 2026-12-19: `contact_email` / `contact_phone`, 24h hold default, per-event QR (`save_event_qr` / `get_event_qr` / `delete_event_qr`, asset `qr:<event_id>`, falls back to the global `qr` asset), cap re-check when reviving expired/rejected/cancelled entries (`extend_hold` and `set_status`), env-only `secret()`.
 - `register(event_id, division_id, p1_name, contact_email, contact_phone, p2_name=None)`. Doubles requires `p2_name`.
-- No migrations: `create_all` won't change existing tables. Delete a local `pikol.db` made before 2026-12-19.
+- MVP additions 2026-12-19: `events.payment_note` (text shown next to the QR), `get_event`, `get_division`, `delete_asset`, `has_own_event_qr`, `add_event` returns the new id, `set_status` rejects unknown statuses, `register` limits a contact to `MAX_PENDING_PER_CONTACT` (3) pending entries per event (same email or phone).
+- No migrations: `create_all` won't change existing tables. Delete a local `pikol.db` made before the `payment_note` column (2026-12-19).
+
+## App layout
+- `app.py`: app factory, public routes (`/`, `/e/<id>`, `/e/<id>/register/<div>`, `/r/<ref>`, `/status`, `/qr/<id>`, `/privacy`), admin routes under `/admin`, `seed-demo` CLI command.
+- `security.py`: CSRF token, in-memory rate limits (register 10/10 min per IP, login 5 wrong per 15 min), image checks, CSV escaping. Limits are per process.
+- `templates/`: Jinja + Tailwind. `_macros.html` holds the status badge, CSRF field and button/input classes (import `with context`).
 
 ## Security requirements (checklist, implement before launch)
-- [ ] CSRF protection on all forms
-- [ ] Spam protection on the public form (honeypot field + limit pending entries per contact phone/email)
-- [ ] Admin login: constant-time password compare, delay/lockout after failed attempts, Flask session with `SECRET_KEY`
-- [ ] Longer, non-guessable reference codes (today `PK-` + 6 hex chars)
-- [ ] CSV export must neutralise spreadsheet formulas (prefix cells starting with = + - @ with a quote)
-- [ ] Privacy notice + consent checkbox (Philippine Data Privacy Act)
-- [ ] Validate and size-limit QR uploads (images only)
-- [ ] Secrets only via environment variables, never in code or git
+- [x] CSRF protection on all forms
+- [x] Spam protection on the public form (honeypot field + limit pending entries per contact phone/email)
+- [x] Admin login: constant-time password compare, delay/lockout after failed attempts, Flask session with `SECRET_KEY`
+- [x] Longer, non-guessable reference codes (`PK-` + 8 chars, no look-alike letters)
+- [ ] Before launch: replace the Tailwind Play CDN with a built CSS file (the CDN is meant for development)
+- [ ] Before launch: write the real privacy notice wording (organizer name and contact) in `templates/privacy.html`
+- [x] CSV export must neutralise spreadsheet formulas (prefix cells starting with = + - @ with a quote)
+- [x] Privacy notice + consent checkbox (Philippine Data Privacy Act)
+- [x] Validate and size-limit QR uploads (images only)
+- [x] Secrets only via environment variables, never in code or git
 
 ## Conventions
 - Keep `db.py` as the only place that touches the database. Routes call its functions.
@@ -64,9 +73,9 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 
 ## Roadmap
 1. ~~`db.py` changes~~ (done 2026-12-19)
-2. Public pages (event, register, confirmation, status)
-3. Admin (login, confirm/reject/extend, events/divisions/caps, per-event QR upload, CSV)
-4. Security checklist above
+2. ~~Public pages (event, register, confirmation, status)~~ (MVP 2026-12-19)
+3. ~~Admin (login, confirm/reject/extend, events/divisions/caps, per-event QR upload, CSV)~~ (MVP 2026-12-19)
+4. Security checklist above (two launch items left)
 5. Render deployment config (gunicorn start command, env vars)
 6. Brackets, optional per event, in this order: single elimination, double elimination, round robin, double round robin
 7. Later: email the reference code to the team contact (needs a mail service; ask first)

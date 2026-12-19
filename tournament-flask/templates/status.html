@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, input_cls, btn_cls with context %}
+{% block title %}Check my status · Pikol{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-extrabold tracking-tight">Check my status</h1>
+<p class="mt-1 text-slate-600">Enter the reference code you got when you registered.</p>
+<form method="post" class="mt-4 flex flex-col gap-3 sm:flex-row">
+  {{ csrf() }}
+  <input name="ref" required maxlength="20" placeholder="PK-ABCD2345" class="{{ input_cls() }} font-mono uppercase sm:mt-0" autocapitalize="characters" autocomplete="off">
+  <button class="{{ btn_cls() }}">Check</button>
+</form>
+{% endblock %}
