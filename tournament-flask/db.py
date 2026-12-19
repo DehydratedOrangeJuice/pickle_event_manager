@@ -62,6 +62,11 @@ def engine():
         meta.create_all(_engine)
     return _engine
 
+def _row(conn, table, row_id):
+    """One row of `table` by primary key as a dict, or None."""
+    r = conn.execute(select(table).where(table.c.id == row_id)).mappings().first()
+    return dict(r) if r else None
+
 def _expire(conn):
     conn.execute(update(registrations)
                  .where(registrations.c.status == "pending", registrations.c.hold_until < now())
@@ -91,13 +96,11 @@ def new_ref():
 
 def get_event(event_id):
     with engine().connect() as c:
-        r = c.execute(select(events).where(events.c.id == event_id)).mappings().first()
-        return dict(r) if r else None
+        return _row(c, events, event_id)
 
 def get_division(div_id):
     with engine().connect() as c:
-        r = c.execute(select(divisions).where(divisions.c.id == div_id)).mappings().first()
-        return dict(r) if r else None
+        return _row(c, divisions, div_id)
 
 def set_event(event_id, **vals):
     """Switching an event to in-person payment deletes its QR."""
@@ -135,7 +138,7 @@ def list_divisions(event_id):
 
 # ---- registrations ----
 def _check_cap(c, division_id, msg):
-    dv = c.execute(select(divisions).where(divisions.c.id == division_id)).mappings().first()
+    dv = _row(c, divisions, division_id)
     if _taken(c, division_id) >= dv["cap"]:
         return msg
     return None
@@ -155,8 +158,8 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
         return None, "Please enter a contact phone number."
     with engine().begin() as c:
         _expire(c)
-        ev = c.execute(select(events).where(events.c.id == event_id)).mappings().first()
-        dv = c.execute(select(divisions).where(divisions.c.id == division_id)).mappings().first()
+        ev = _row(c, events, event_id)
+        dv = _row(c, divisions, division_id)
         if not ev or not dv or not ev["is_open"]:
             return None, "Registration is closed for this event."
         if dv["event_id"] != ev["id"]:
@@ -205,6 +208,17 @@ def list_registrations(event_id):
                          .order_by(registrations.c.created_at)).mappings()
         return [dict(r) for r in rows]
 
+def status_counts():
+    """{event_id: {status: count}} for all events, in one query."""
+    with engine().begin() as c:
+        _expire(c)
+        out = {}
+        for ev_id, status, n in c.execute(
+                select(registrations.c.event_id, registrations.c.status, func.count())
+                .group_by(registrations.c.event_id, registrations.c.status)):
+            out.setdefault(ev_id, {})[status] = n
+        return out
+
 def set_status(reg_id, status, note=None):
     """Returns an error string or None.
     Moving an expired/rejected/cancelled entry back to pending or confirmed re-checks the cap."""
@@ -212,7 +226,7 @@ def set_status(reg_id, status, note=None):
         return "Unknown status."
     with engine().begin() as c:
         _expire(c)
-        r = c.execute(select(registrations).where(registrations.c.id == reg_id)).mappings().first()
+        r = _row(c, registrations, reg_id)
         if not r:
             return "Registration not found."
         if status in ("pending", "confirmed") and r["status"] in INACTIVE:
@@ -231,7 +245,7 @@ def extend_hold(reg_id, hours):
     Reviving re-checks the cap. Confirmed entries are left alone. Returns an error string or None."""
     with engine().begin() as c:
         _expire(c)
-        r = c.execute(select(registrations).where(registrations.c.id == reg_id)).mappings().first()
+        r = _row(c, registrations, reg_id)
         if not r:
             return "Registration not found."
         if r["status"] == "confirmed":
@@ -267,6 +281,11 @@ def save_event_qr(event_id, data):
 def delete_event_qr(event_id):
     with engine().begin() as c:
         c.execute(delete(assets).where(assets.c.name == _event_qr_name(event_id)))
+
+def has_event_qr(event_id):
+    """True if the event has a QR, without loading the image bytes."""
+    with engine().connect() as c:
+        return c.execute(select(assets.c.name).where(assets.c.name == _event_qr_name(event_id))).first() is not None
 
 def get_event_qr(event_id):
     """The event's payment QR, or None. In-person events never have one."""

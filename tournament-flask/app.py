@@ -207,7 +207,7 @@ def _register_public_routes(app):
             abort(404, "We couldn't find that reference code. Check it and try again.")
         just_registered = session.pop("new_ref", None) == r["ref"]
         ev = db.get_event(r["event_id"])
-        has_qr = db.get_event_qr(r["event_id"]) is not None
+        has_qr = db.has_event_qr(r["event_id"])
         # Only names and status go to the page; never the email or phone.
         public = {k: r[k] for k in ("ref", "p1_name", "p2_name", "status", "hold_until",
                                     "division", "fee", "event", "event_id")}
@@ -298,7 +298,7 @@ def _register_admin_routes(app):
             regs = [r for r in regs if r["status"] == status_filter]
         return render_template("admin/event.html", ev=ev, divisions=db.list_divisions(event_id),
                                regs=regs, counts=counts, status_filter=status_filter,
-                               has_qr=db.get_event_qr(event_id) is not None,
+                               has_qr=db.has_event_qr(event_id),
                                hold_choices=HOLD_CHOICES)
 
     @app.post("/admin/e/<int:event_id>")
@@ -333,16 +333,12 @@ def _register_admin_routes(app):
     @admin_required
     def admin_add_division(event_id):
         _event_or_404(event_id)
-        f = request.form
-        name = _clean(f.get("name"))
-        fmt = f.get("format") if f.get("format") in ("singles", "doubles") else None
-        cap = _int(f.get("cap"), None, 1, 1000)
-        fee = _int(f.get("fee"), None, 0, 1_000_000)
-        if not name or not fmt or cap is None or fee is None:
-            flash("Division needs a name, a format, a cap of 1 or more and a fee (0 is fine).", "error")
+        vals, err = _division_form(request.form, with_format=True)
+        if err:
+            flash(err, "error")
         else:
-            db.add_division(event_id, name, fmt, cap, fee)
-            flash(f"Division {name} added.", "ok")
+            db.add_division(event_id, vals["name"], vals["format"], vals["cap"], vals["fee"])
+            flash(f"Division {vals['name']} added.", "ok")
         return redirect(url_for("admin_event", event_id=event_id) + "#divisions")
 
     @app.post("/admin/d/<int:div_id>")
@@ -351,15 +347,12 @@ def _register_admin_routes(app):
         dv = db.get_division(div_id)
         if not dv:
             abort(404, "Division not found.")
-        f = request.form
-        name = _clean(f.get("name"))
-        cap = _int(f.get("cap"), None, 1, 1000)
-        fee = _int(f.get("fee"), None, 0, 1_000_000)
-        if not name or cap is None or fee is None:
-            flash("Division needs a name, a cap of 1 or more and a fee (0 is fine).", "error")
+        vals, err = _division_form(request.form, with_format=False)
+        if err:
+            flash(err, "error")
         else:
-            db.set_division(div_id, name=name, cap=cap, fee=fee)
-            flash(f"Division {name} saved.", "ok")
+            db.set_division(div_id, **vals)
+            flash(f"Division {vals['name']} saved.", "ok")
         return redirect(url_for("admin_event", event_id=dv["event_id"]) + "#divisions")
 
     @app.post("/admin/reg/<int:reg_id>")
@@ -401,10 +394,10 @@ def _register_admin_routes(app):
 def _admin_home_page(new_event_form):
     """The admin event list, with the new-event form filled from `new_event_form`."""
     evs = db.list_events()
+    counts = db.status_counts()
     for ev in evs:
-        regs = db.list_registrations(ev["id"])
-        ev["pending"] = sum(r["status"] == "pending" for r in regs)
-        ev["confirmed"] = sum(r["status"] == "confirmed" for r in regs)
+        ev["pending"] = counts.get(ev["id"], {}).get("pending", 0)
+        ev["confirmed"] = counts.get(ev["id"], {}).get("confirmed", 0)
     return render_template("admin/home.html", events=evs, hold_choices=HOLD_CHOICES, ev=new_event_form)
 
 
@@ -428,6 +421,20 @@ def _event_form(f):
         return None, "Choose how teams pay: bank transfer or in person."
     if vals["payment_mode"] == "bank_transfer" and not vals["payment_note"]:
         return None, "For bank transfer, add the account name and number teams should pay to."
+    return vals, None
+
+
+def _division_form(f, with_format):
+    """Validate the division form. The format can't change once a division exists.
+    Returns (values, None) or (None, error message)."""
+    vals = {"name": _clean(f.get("name")),
+            "cap": _int(f.get("cap"), None, 1, 1000),
+            "fee": _int(f.get("fee"), None, 0, 1_000_000)}
+    if with_format:
+        vals["format"] = f.get("format") if f.get("format") in ("singles", "doubles") else None
+    if not vals["name"] or vals["cap"] is None or vals["fee"] is None or (with_format and not vals["format"]):
+        return None, "Division needs a name, " + ("a format, " if with_format else "") + \
+            "a cap of 1 or more and a fee (0 is fine)."
     return vals, None
 
 

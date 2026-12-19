@@ -14,3 +14,6 @@
   {%- elif kind == 'danger' -%}inline-flex items-center justify-center rounded-lg bg-paper px-3 py-2 text-sm font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-50
   {%- else -%}inline-flex items-center justify-center rounded-lg bg-paper px-3 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50{%- endif -%}
 {%- endmacro %}
+{# Card surfaces. Change these to restyle every card at once. #}
+{% macro card_cls() -%}rounded-2xl bg-paper p-5 shadow-sm ring-1 ring-slate-200{%- endmacro %}
+{% macro tile_cls() -%}rounded-xl bg-paper p-4 shadow-sm ring-1 ring-slate-200{%- endmacro %}
