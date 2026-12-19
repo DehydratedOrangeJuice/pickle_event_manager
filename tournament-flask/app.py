@@ -14,12 +14,14 @@ import click
 from flask import (Flask, Response, abort, flash, redirect, render_template, request,
                    session, url_for)
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.routing import IntegerConverter
 
 import brackets as bk
 import contacts
 import db
 import forms
 import security as sec
+import validate
 from dates import date_block
 from forms import clean as _clean, to_int as _int
 
@@ -38,8 +40,24 @@ lookup_limiter = sec.RateLimiter(limit=60, window=600)     # status look-ups per
 login_limiter = sec.RateLimiter(limit=5, window=900)       # 5 wrong passwords, then a 15 minute lockout
 
 
+class IdConverter(IntegerConverter):
+    """<int:...> in every route, capped at the largest id the database can hold.
+    A bigger number is a 404 instead of a database overflow error (a 500)."""
+
+    def __init__(self, map, *args, **kwargs):
+        kwargs.setdefault("max", validate.MAX_ID)
+        super().__init__(map, *args, **kwargs)
+
+
+def _safe_admin_path(path):
+    """True for a local admin page to go back to after logging in, e.g. /admin/e/3."""
+    return (path == "/admin" or path.startswith("/admin/")) and \
+        not any(bad in path for bad in ("..", "\\", "//", "\r", "\n"))
+
+
 def create_app(test_config=None):
     app = Flask(__name__)
+    app.url_map.converters["int"] = IdConverter
     secret_key = db.secret("SECRET_KEY")
     if not secret_key:
         # Fine for a quick local run; sessions reset on every restart. Set SECRET_KEY in .env.
@@ -121,6 +139,10 @@ def _register_helpers(app):
     def _date_block(text):
         return date_block(text)
 
+    @app.template_filter("phone")
+    def _phone(p):
+        return validate.pretty_phone(p)
+
     @app.template_filter("peso")
     def _peso(n):
         return f"₱{int(n or 0):,}"
@@ -167,10 +189,10 @@ def _division_or_404(div_id):
 
 def _register_team(ev, dv, f, **kw):
     """Register a team from a form (public sign-up or organizer add). Returns (ref, error)."""
+    # db.register cleans and checks every value (validate.py), so pass them through as sent.
     return db.register(
-        ev["id"], dv["id"], _clean(f.get("p1_name")),
-        _clean(f.get("contact_email")), _clean(f.get("contact_phone"), 50),
-        _clean(f.get("p2_name")) if dv["format"] == "doubles" else None, **kw)
+        ev["id"], dv["id"], f.get("p1_name"), f.get("contact_email"), f.get("contact_phone"),
+        f.get("p2_name") if dv["format"] == "doubles" else None, **kw)
 
 
 # ------------------------------------------------------------------ public
@@ -235,12 +257,10 @@ def _register_public_routes(app):
     @app.route("/status", methods=["GET", "POST"])
     def status():
         if request.method == "POST":
-            ref = _clean(request.form.get("ref"), 20).upper()
-            if ref and not ref.startswith("PK-"):
-                ref = "PK-" + ref
+            ref = validate.ref_code(request.form.get("ref"))
             if ref:
                 return redirect(url_for("registration", ref=ref))
-            flash("Enter the reference code you got when you registered.", "error")
+            flash("Enter the reference code you got when you registered, like PK-ABCD2345.", "error")
         return render_template("status.html")
 
     @app.get("/qr/<int:event_id>")
@@ -270,7 +290,7 @@ def _register_admin_routes(app):
                 session["admin"] = True
                 session.permanent = True
                 nxt = request.args.get("next", "")
-                if not nxt.startswith("/admin") or nxt.startswith("//"):
+                if not _safe_admin_path(nxt):
                     nxt = url_for("admin_home")
                 return redirect(nxt)
             login_limiter.hit(ip)
@@ -384,6 +404,10 @@ def _register_admin_routes(app):
     def admin_update_division(div_id):
         _, dv = _division_or_404(div_id)
         vals, err = forms.division_form(request.form, with_format=False)
+        taken = db.division_taken(div_id)
+        if not err and vals["cap"] < taken:
+            err = (f"{taken} teams already hold a slot in this division, so the cap can't go below "
+                   f"{taken}. Reject or cancel entries first.")
         if err:
             flash(err, "error")
         else:
@@ -489,7 +513,7 @@ def _register_admin_routes(app):
         for r in db.list_registrations(event_id):
             w.writerow([sec.csv_safe(v) for v in (
                 r["ref"], r["division"], r["p1_name"], r["p2_name"], r["contact_email"],
-                r["contact_phone"], r["status"], fmt(r["created_at"]), fmt(r["hold_until"]),
+                validate.pretty_phone(r["contact_phone"]), r["status"], fmt(r["created_at"]), fmt(r["hold_until"]),
                 r["admin_note"])])
         slug = "".join(ch if ch.isalnum() else "-" for ch in ev["name"]).strip("-")[:40] or "event"
         return Response("\ufeff" + out.getvalue(), mimetype="text/csv",

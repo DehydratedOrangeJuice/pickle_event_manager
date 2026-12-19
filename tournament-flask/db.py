@@ -5,6 +5,7 @@ from sqlalchemy import (create_engine, MetaData, Table, Column, Integer, String,
                         DateTime, LargeBinary, ForeignKey, select, update, insert, delete, func, or_)
 
 import brackets as bk
+import validate
 
 DEFAULT_HOLD_HOURS = 24
 QR_PREFIX = "qr"            # payment QR assets are named "qr:<event_id>"
@@ -158,6 +159,12 @@ def list_events(open_only=False):
     with engine().connect() as c:
         return [dict(r) for r in c.execute(q).mappings()]
 
+def division_taken(div_id):
+    """How many slots a division has filled (confirmed + unexpired pending)."""
+    with engine().begin() as c:
+        _expire(c)
+        return _taken(c, div_id)
+
 def list_divisions(event_id):
     with engine().begin() as c:
         _expire(c)
@@ -181,16 +188,21 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
     by_admin: the organizer adds the team (works while registration is closed, no
     per-contact limit); paid=True confirms it straight away instead of holding it.
     The division cap always applies. Returns (ref, None) on success or (None, error message)."""
-    p1_name = (p1_name or "").strip()
-    p2_name = (p2_name or "").strip() or None
-    contact_email = (contact_email or "").strip()
-    contact_phone = (contact_phone or "").strip()
-    if not p1_name:
-        return None, "Please enter the player's name."
-    if not contact_email or "@" not in contact_email:
-        return None, "Please enter a valid contact email."
-    if not contact_phone:
-        return None, "Please enter a contact phone number."
+    p1_name, err = validate.person_name(p1_name)
+    if err or not p1_name:
+        return None, err or "Please enter the player's name."
+    p2_name, err = validate.person_name(p2_name)
+    if err:
+        return None, "Partner: " + err[0].lower() + err[1:]
+    contact_email, err = validate.email(contact_email)
+    if err:
+        return None, err
+    contact_phone, err = validate.phone(contact_phone)
+    if err:
+        return None, err
+    if p2_name and p2_name.casefold() == p1_name.casefold():
+        return None, "The two players need different names."
+    note = validate.text(note, 500) or None
     with engine().begin() as c:
         _expire(c)
         ev = _row(c, events, event_id)
@@ -487,7 +499,7 @@ def _later_result(ms, m):
 def record_result(division_id, match_id, winner_slot, score=None):
     """Record who won (slot 1 or 2) and an optional score. winner_slot None keeps the
     recorded winner and only changes the score. Returns an error string or None."""
-    score = (score or "").strip()[:60] or None
+    score = validate.text(score, 60) or None
     with engine().begin() as c:
         bid, ms, m = _match_in(c, division_id, match_id)
         if not m:

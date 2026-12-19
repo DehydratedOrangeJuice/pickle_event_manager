@@ -17,11 +17,11 @@
   <fieldset class="space-y-4">
     <legend class="text-sm font-bold uppercase tracking-wide text-slate-500">{{ 'Players' if dv.format == 'doubles' else 'Player' }}</legend>
     <label class="block text-sm font-medium">{{ 'Player 1 name' if dv.format == 'doubles' else 'Full name' }}
-      <input name="p1_name" required maxlength="200" value="{{ form.get('p1_name', '') }}" class="{{ input_cls() }}" autocomplete="name">
+      <input name="p1_name" required maxlength="100" value="{{ form.get('p1_name', '') }}" class="{{ input_cls() }}" autocomplete="name">
     </label>
     {% if dv.format == 'doubles' %}
     <label class="block text-sm font-medium">Player 2 name (partner)
-      <input name="p2_name" required maxlength="200" value="{{ form.get('p2_name', '') }}" class="{{ input_cls() }}">
+      <input name="p2_name" required maxlength="100" value="{{ form.get('p2_name', '') }}" class="{{ input_cls() }}">
     </label>
     {% endif %}
   </fieldset>
@@ -29,10 +29,10 @@
     <legend class="text-sm font-bold uppercase tracking-wide text-slate-500">Team contact</legend>
     <p class="text-sm text-slate-600">One person the organizer can reach about this entry. Not shown publicly.</p>
     <label class="block text-sm font-medium">Email
-      <input name="contact_email" type="email" required maxlength="200" value="{{ form.get('contact_email', '') }}" class="{{ input_cls() }}" autocomplete="email" inputmode="email">
+      <input name="contact_email" type="email" required maxlength="254" value="{{ form.get('contact_email', '') }}" class="{{ input_cls() }}" autocomplete="email" inputmode="email">
     </label>
     <label class="block text-sm font-medium">Mobile number
-      <input name="contact_phone" type="tel" required maxlength="50" value="{{ form.get('contact_phone', '') }}" class="{{ input_cls() }}" autocomplete="tel" inputmode="tel" placeholder="0917 123 4567">
+      <input name="contact_phone" type="tel" required maxlength="25" pattern="\+?[0-9 \(\)\.\-]{7,25}" title="Digits, spaces and dashes, e.g. 0917 123 4567" value="{{ form.get('contact_phone', '') }}" class="{{ input_cls() }}" autocomplete="tel" inputmode="tel" placeholder="0917 123 4567">
     </label>
   </fieldset>
   <label class="flex items-start gap-3 text-sm">
