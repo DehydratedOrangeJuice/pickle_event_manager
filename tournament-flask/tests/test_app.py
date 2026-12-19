@@ -5,23 +5,6 @@ import pytest
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 
-@pytest.fixture()
-def app(db, monkeypatch):
-    monkeypatch.setenv("SECRET_KEY", "test-secret")
-    monkeypatch.setenv("ADMIN_PASSWORD", "letmein")
-    import app as appmod
-    for lim in (appmod.register_limiter, appmod.lookup_limiter, appmod.login_limiter):
-        lim.hits.clear()
-    monkeypatch.setattr(appmod.time, "sleep", lambda s: None)
-    application = appmod.create_app({"TESTING": True})
-    return application
-
-
-@pytest.fixture()
-def client(app):
-    return app.test_client()
-
-
 def token(client):
     client.get("/status")
     with client.session_transaction() as s:
@@ -36,16 +19,6 @@ def post(client, url, data=None, **kw):
 
 def login(client, pw="letmein"):
     return post(client, "/admin/login", {"password": pw})
-
-
-@pytest.fixture()
-def event(db):
-    ev_id = db.add_event("Pikol Open", "Jan 25, 2027", "Court A", 24, "GCash 0917",
-                         "Pikol Club", "0917 999 8888", "bank_transfer")
-    db.add_division(ev_id, "Mixed 3.5", "doubles", 2, 500)
-    db.add_division(ev_id, "Open Singles", "singles", 4, 300)
-    divs = db.list_divisions(ev_id)
-    return ev_id, divs[0]["id"], divs[1]["id"]
 
 
 def event_form(**over):

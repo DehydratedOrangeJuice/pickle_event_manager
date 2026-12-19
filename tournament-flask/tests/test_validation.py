@@ -3,7 +3,7 @@ never store it, and never crash with a server error."""
 import pytest
 
 import validate as v
-from test_app import PNG, app, client, event, event_form, login, post, team  # noqa: F401  (fixtures)
+from test_app import PNG, event_form, login, post, team
 
 HUGE = "9" * 30
 

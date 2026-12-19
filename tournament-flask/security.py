@@ -4,6 +4,7 @@ Everything here is in memory and per process. That is enough for one small app
 (under 100 users at peak). If the app ever runs several gunicorn workers, each
 worker keeps its own counters, so the real limit is a few times higher.
 """
+import hashlib
 import hmac
 import secrets
 import threading
@@ -47,7 +48,9 @@ class RateLimiter:
 
     def blocked(self, key):
         with self.lock:
-            q = self.hits[key]
+            q = self.hits.get(key)  # .get: checking must not add a key
+            if not q:
+                return False
             self._trim(q, time.monotonic())
             return len(q) >= self.limit
 
@@ -57,9 +60,15 @@ class RateLimiter:
             t = time.monotonic()
             self._trim(q, t)
             q.append(t)
-            if len(self.hits) > 10000:  # keep memory bounded
-                for k in [k for k, v in self.hits.items() if not v][:5000]:
-                    del self.hits[k]
+            if len(self.hits) > 10000:  # keep memory bounded: drop keys with no recent hits
+                for k in list(self.hits):
+                    self._trim(self.hits[k], t)
+                    if not self.hits[k]:
+                        del self.hits[k]
+                if len(self.hits) > 9000:  # still too many (a flood of addresses): drop the oldest,
+                    # down to 9,000 so this sort doesn't run again on the very next hit
+                    for k in sorted(self.hits, key=lambda k: self.hits[k][-1])[:len(self.hits) - 9000]:
+                        del self.hits[k]
 
     def reset(self, key):
         with self.lock:
@@ -72,9 +81,11 @@ def client_ip():
 
 
 def password_ok(given, expected):
-    if not expected:
+    """Constant-time check. Both sides are hashed first so the time doesn't hint at the length."""
+    if not expected or not isinstance(given, str):
         return False
-    return hmac.compare_digest(given.encode("utf-8"), expected.encode("utf-8"))
+    digest = lambda s: hashlib.sha256(s.encode("utf-8", "surrogatepass")).digest()  # noqa: E731
+    return hmac.compare_digest(digest(given), digest(expected))
 
 
 # ---- uploads ----

@@ -4,8 +4,7 @@ from collections import Counter
 import pytest
 
 import brackets as bk
-from test_app import login, post  # noqa: F401  (fixtures app/client come from test_app)
-from test_app import app, client  # noqa: F401
+from test_app import login, post
 
 
 # ---- pure bracket logic ----

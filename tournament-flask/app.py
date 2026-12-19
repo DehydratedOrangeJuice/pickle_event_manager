@@ -23,7 +23,7 @@ import forms
 import security as sec
 import validate
 from dates import date_block
-from forms import clean as _clean, to_int as _int
+from validate import text as _clean, to_int as _int
 
 try:  # .env is optional; python-dotenv is in requirements.txt
     from dotenv import load_dotenv
@@ -55,9 +55,34 @@ def _safe_admin_path(path):
         not any(bad in path for bad in ("..", "\\", "//", "\r", "\n"))
 
 
+MIN_ADMIN_PASSWORD = 12  # enforced in production only
+
+
+def _is_production():
+    """True when the app runs on a real (non-SQLite) database, i.e. on Render."""
+    url = db.secret("DATABASE_URL") or ""
+    return bool(url) and not url.startswith("sqlite")
+
+
+def _check_production_secrets():
+    """Refuse to start in production with secrets that would make the admin login weak:
+    a temporary SECRET_KEY logs everyone out on each restart and breaks forms across
+    gunicorn workers, and a short ADMIN_PASSWORD is easy to guess."""
+    problems = []
+    if len(db.secret("SECRET_KEY") or "") < 32:
+        problems.append("SECRET_KEY must be set to a random string of 32+ characters")
+    if len(db.secret("ADMIN_PASSWORD") or "") < MIN_ADMIN_PASSWORD:
+        problems.append(f"ADMIN_PASSWORD must be at least {MIN_ADMIN_PASSWORD} characters")
+    if problems:
+        raise RuntimeError("Not starting: " + "; ".join(problems) + ".")
+
+
 def create_app(test_config=None):
     app = Flask(__name__)
     app.url_map.converters["int"] = IdConverter
+    production = _is_production()
+    if production:
+        _check_production_secrets()
     secret_key = db.secret("SECRET_KEY")
     if not secret_key:
         # Fine for a quick local run; sessions reset on every restart. Set SECRET_KEY in .env.
@@ -69,12 +94,15 @@ def create_app(test_config=None):
         MAX_CONTENT_LENGTH=sec.MAX_QR_BYTES + 64 * 1024,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
-        SESSION_COOKIE_SECURE=db.secret("SESSION_COOKIE_SECURE", "0") == "1",
+        # HTTPS-only cookies: on by default in production, off for http://127.0.0.1 locally.
+        SESSION_COOKIE_SECURE=db.secret("SESSION_COOKIE_SECURE", "1" if production else "0") == "1",
         PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
     )
     if test_config:
         app.config.update(test_config)
-    if db.secret("BEHIND_PROXY", "0") == "1":  # set on Render so client IPs are right
+    # Render sets RENDER=true. Without ProxyFix every visitor would share the proxy's IP,
+    # so one person hitting a rate limit would lock everyone out.
+    if db.secret("BEHIND_PROXY", "0") == "1" or db.secret("RENDER"):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
     _register_helpers(app)
@@ -112,6 +140,14 @@ def _register_helpers(app):
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("X-Frame-Options", "DENY")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
+        resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        # Scripts and styles stay open while the Tailwind Play CDN is in use (it needs inline
+        # config); everything else is locked down. Tighten script-src once CSS is built.
+        resp.headers.setdefault("Content-Security-Policy",
+                                "object-src 'none'; base-uri 'self'; form-action 'self'; "
+                                "frame-ancestors 'none'")
+        if app.config["SESSION_COOKIE_SECURE"]:
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         if request.path.startswith("/admin") or request.path.startswith("/r/"):
             resp.headers["Cache-Control"] = "no-store"
         return resp
@@ -149,11 +185,19 @@ def _register_helpers(app):
 
     @app.errorhandler(400)
     @app.errorhandler(404)
+    @app.errorhandler(405)
     @app.errorhandler(413)
     @app.errorhandler(429)
     def _error(e):
-        msg = {413: "That file is too large (2 MB max)."}.get(e.code, e.description)
+        msg = {413: "That file is too large (2 MB max).",
+               405: "That page can't be opened that way."}.get(e.code, e.description)
         return render_template("error.html", code=e.code, message=msg), e.code
+
+    @app.errorhandler(500)
+    def _server_error(e):
+        # Never show the error itself to visitors; it is in the server log.
+        return render_template("error.html", code=500,
+                               message="Something went wrong on our side. Please try again."), 500
 
 
 def admin_required(view):
@@ -234,7 +278,7 @@ def _register_public_routes(app):
                     session["new_ref"] = ref
                     return redirect(url_for("registration", ref=ref))
                 flash(err, "error")
-        left = next((d["left"] for d in db.list_divisions(event_id) if d["id"] == div_id), 0)
+        left = max(dv["cap"] - db.division_taken(div_id), 0)
         return render_template("register.html", ev=ev, dv=dv, left=left, form=form)
 
     @app.get("/r/<ref>")
@@ -269,7 +313,8 @@ def _register_public_routes(app):
         mime = sec.image_type(data)
         if not mime:
             abort(404, "No payment QR yet.")
-        return Response(data, mimetype=mime, headers={"Cache-Control": "no-cache"})
+        return Response(data, mimetype=mime, headers={
+            "Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'none'; sandbox"})
 
     @app.get("/privacy")
     def privacy():
@@ -404,15 +449,8 @@ def _register_admin_routes(app):
     def admin_update_division(div_id):
         _, dv = _division_or_404(div_id)
         vals, err = forms.division_form(request.form, with_format=False)
-        taken = db.division_taken(div_id)
-        if not err and vals["cap"] < taken:
-            err = (f"{taken} teams already hold a slot in this division, so the cap can't go below "
-                   f"{taken}. Reject or cancel entries first.")
-        if err:
-            flash(err, "error")
-        else:
-            db.set_division(div_id, **vals)
-            flash(f"Division {vals['name']} saved.", "ok")
+        err = err or db.set_division(div_id, **vals)
+        flash(err or f"Division {vals['name']} saved.", "error" if err else "ok")
         return redirect(url_for("admin_event", event_id=dv["event_id"], div=div_id) + "#registrations")
 
     @app.post("/admin/e/<int:event_id>/registrations")
@@ -444,7 +482,7 @@ def _register_admin_routes(app):
         action = f.get("action")
         note = _clean(f.get("note"), 500) or None
         if action == "extend":
-            err = db.extend_hold(reg_id, _int(f.get("hours"), 24, 1, 720))
+            err = db.extend_hold(reg_id, _int(f.get("hours"), 24, 1, db.MAX_HOLD_HOURS))
         elif action in ("confirmed", "rejected", "cancelled", "pending"):
             err = db.set_status(reg_id, action, note)
         else:
