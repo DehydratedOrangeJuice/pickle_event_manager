@@ -104,7 +104,7 @@
       <a data-swap href="{{ url_for('admin_event', event_id=ev.id, div=id or None, status=status_filter or None) }}#registrations"
          class="flex min-h-[2.75rem] items-center gap-2 rounded-lg px-3.5 py-2 font-semibold {{ cls }}"
          {{ 'aria-current="page"' | safe if active }}>
-        {{ name }}{{ status_badge(states.get(id)) }}{% if p %}<span class="{{ warn_pill }}" title="{{ p }} to review">{{ p }}</span>{% endif %}
+        {{ name }}{% if p %}<span class="{{ warn_pill }}" title="{{ p }} to review">{{ p }}</span>{% endif %}
       </a>
     {% endfor %}
     <a href="#new-division" class="flex min-h-[2.75rem] items-center gap-1 rounded-lg border-2 border-dashed border-court-600 px-3.5 py-2 font-semibold text-court-700 hover:bg-court-50">
