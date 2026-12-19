@@ -21,3 +21,17 @@
 {% macro tile_cls() -%}rounded-xl bg-surface p-4 shadow-sm ring-1 ring-slate-200{%- endmacro %}
 {# Back link, styled as a quiet button with a chevron (bigger tap target than a text link). #}
 {% macro back_cls() -%}inline-flex items-center gap-1 rounded-lg bg-surface py-1.5 pl-2 pr-3 text-sm font-semibold text-court-700 ring-1 ring-slate-300 hover:bg-court-50 hover:ring-court-600 focus:outline-none focus:ring-2 focus:ring-court-600/40{%- endmacro %}
+{# Event card: big date block on the left, details on the right. Used on the public and admin event lists. #}
+{% macro date_tile(ev) -%}
+  {%- set d = ev.event_date | date_block -%}
+  <div class="flex w-20 shrink-0 flex-col items-center justify-center bg-court-700 px-2 py-3 text-center text-paper sm:w-24">
+    {%- if d %}
+    <span class="text-xs font-bold tracking-widest text-court-100">{{ d.top }}</span>
+    <span class="text-3xl font-extrabold leading-none sm:text-4xl">{{ d.big }}</span>
+    <span class="mt-0.5 text-xs font-medium text-court-100">{{ d.bottom }}</span>
+    {%- else %}
+    <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+    <span class="mt-1 text-xs font-semibold text-court-100">Date TBA</span>
+    {%- endif %}
+  </div>
+{%- endmacro %}

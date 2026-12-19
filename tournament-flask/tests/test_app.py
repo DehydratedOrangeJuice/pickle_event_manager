@@ -426,3 +426,11 @@ def test_admin_marks_divisions_ready_for_a_bracket(client, db, event):
     db.create_bracket(dbl, "single_elim")
     page = client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
     assert "Ready to draw" not in page and "bracket drawn" in page
+
+
+def test_event_cards_show_a_big_date():
+    from app import date_block
+    assert date_block("Jan 25, 2027") == {"top": "JAN", "big": "25", "bottom": "Mon"}
+    assert date_block("Feb 27 2027, 8 AM")["big"] == "27"
+    assert date_block("Every Thursday, 7 PM") == {"top": "EVERY", "big": "THU", "bottom": "weekly"}
+    assert date_block("Sometime in March") is None and date_block(None) is None
