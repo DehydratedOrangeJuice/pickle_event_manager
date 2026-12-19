@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover
     pass
 
 MANILA = timezone(timedelta(hours=8))  # Asia/Manila has no daylight saving time
-HOLD_CHOICES = (12, 24, 48, 72, 168, 336)  # 168 = 7 days, 336 = 14 days (in-person payment)
+HOLD_CHOICES = (12, 24, 48, 72)
 PAYMENT_LABELS = {"bank_transfer": "Bank transfer", "in_person": "In person"}
 
 register_limiter = sec.RateLimiter(limit=10, window=600)   # 10 sign-ups per IP per 10 minutes
@@ -112,11 +112,6 @@ def _register_helpers(app):
         if not dt:
             return ""
         return dt.replace(tzinfo=timezone.utc).astimezone(MANILA).strftime(fmt)
-
-    @app.template_filter("hold_label")
-    def _hold_label(hours):
-        h = int(hours or db.DEFAULT_HOLD_HOURS)
-        return f"{h // 24} days" if h >= 168 and h % 24 == 0 else f"{h} hours"
 
     @app.template_filter("peso")
     def _peso(n):

@@ -32,7 +32,7 @@
 <label class="block text-sm font-medium">Hold unpaid entries for
   <select name="hold_hours" class="{{ input_cls() }}">
     {% set cur = (ev.get('hold_hours') or 24) | int %}
-    {% for h in hold_choices %}<option value="{{ h }}" {{ 'selected' if h == cur }}>{{ h | hold_label }}</option>{% endfor %}
-    {% if cur not in hold_choices %}<option value="{{ cur }}" selected>{{ cur | hold_label }}</option>{% endif %}
+    {% for h in hold_choices %}<option value="{{ h }}" {{ 'selected' if h == cur }}>{{ h }} hours</option>{% endfor %}
+    {% if cur not in hold_choices %}<option value="{{ cur }}" selected>{{ cur }} hours</option>{% endif %}
   </select>
 </label>

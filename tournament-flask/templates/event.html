@@ -10,7 +10,7 @@
 {% if not ev.is_open %}
   <p class="mt-4 rounded-lg bg-slate-200 px-4 py-3 text-sm font-medium">Registration for this event is closed.</p>
 {% else %}
-  <p class="mt-3 text-sm text-slate-600">Your slot is held for <strong>{{ ev.hold_hours | hold_label }}</strong> after you register. Pay within that time and the organizer will confirm your entry.</p>
+  <p class="mt-3 text-sm text-slate-600">Your slot is held for <strong>{{ ev.hold_hours or 24 }} hours</strong> after you register. Pay within that time and the organizer will confirm your entry.</p>
 {% endif %}
 <h2 class="mt-6 mb-3 text-lg font-bold">Divisions</h2>
 {% if divisions %}

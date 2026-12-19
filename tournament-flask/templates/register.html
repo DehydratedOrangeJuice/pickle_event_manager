@@ -40,7 +40,7 @@
     <span>I agree that the organizer may keep these names and contact details to run this event, as described in the <a href="{{ url_for('privacy') }}" target="_blank" class="text-court-700 underline">privacy notice</a>.</span>
   </label>
   <button class="{{ btn_cls() }} w-full">Register and get my reference code</button>
-  <p class="text-xs text-slate-500">Your slot is held for {{ ev.hold_hours | hold_label }}. You'll see the payment QR on the next page.</p>
+  <p class="text-xs text-slate-500">Your slot is held for {{ ev.hold_hours or 24 }} hours. You'll see the payment QR on the next page.</p>
 </form>
 {% endif %}
 {% endblock %}

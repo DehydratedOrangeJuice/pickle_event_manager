@@ -345,11 +345,3 @@ def test_security_headers(client):
     r = client.get("/")
     assert r.headers["X-Frame-Options"] == "DENY"
     assert r.headers["X-Content-Type-Options"] == "nosniff"
-
-
-def test_long_hold_for_in_person_events(client, db):
-    login(client)
-    r = post(client, "/admin/events", event_form(payment_mode="in_person", payment_note="", hold_hours="336"))
-    ev_id = int(r.headers["Location"].rsplit("/", 1)[1])
-    assert db.get_event(ev_id)["hold_hours"] == 336
-    assert "14 days" in client.get(f"/e/{ev_id}").get_data(as_text=True)
