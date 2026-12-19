@@ -174,8 +174,19 @@ def add_division(event_id, name, fmt, cap, fee):
         return res.inserted_primary_key[0]
 
 def set_division(div_id, **vals):
+    """Save division details. The cap can't go below the teams already holding a slot.
+    Returns an error string or None."""
     with engine().begin() as c:
+        if "cap" in vals:
+            _expire(c)
+            if not _lock_division(c, div_id):
+                return "Division not found."
+            taken = _taken(c, div_id)
+            if vals["cap"] < taken:
+                return (f"{taken} teams already hold a slot in this division, so the cap can't go "
+                        f"below {taken}. Reject or cancel entries first.")
         c.execute(update(divisions).where(divisions.c.id == div_id).values(**vals))
+    return None
 
 def list_events(open_only=False):
     q = select(events).order_by(events.c.id.desc())
@@ -324,9 +335,13 @@ def set_status(reg_id, status, note=None):
         c.execute(update(registrations).where(registrations.c.id == reg_id).values(**vals))
     return None
 
+MAX_HOLD_HOURS = 720  # 30 days
+
 def extend_hold(reg_id, hours):
     """Give a pending entry more time, or revive an expired/rejected/cancelled one as pending.
     Reviving re-checks the cap. Confirmed entries are left alone. Returns an error string or None."""
+    if not isinstance(hours, int) or not 1 <= hours <= MAX_HOLD_HOURS:
+        return f"A hold can be 1 to {MAX_HOLD_HOURS} hours."
     with engine().begin() as c:
         _expire(c)
         r = _row(c, registrations, reg_id)
@@ -446,6 +461,7 @@ def create_bracket(division_id, fmt, team_ids=None, shuffle=False):
         random.SystemRandom().shuffle(team_ids)
     plan = bk.build(fmt, team_ids)
     with engine().begin() as c:
+        _lock_division(c, division_id)  # two draws at once: the second sees the first's bracket
         if c.execute(select(brackets.c.id).where(brackets.c.division_id == division_id)).first():
             return None, "This division already has a bracket. Delete it first to draw again."
         bid = c.execute(insert(brackets).values(division_id=division_id, format=fmt,
@@ -525,7 +541,9 @@ def delete_bracket(division_id):
 
 def _match_in(c, division_id, match_id):
     """(bracket id, resolved matches, the match) if the match belongs to the division's bracket."""
-    b = c.execute(select(brackets.c.id).where(brackets.c.division_id == division_id)).first()
+    # Locked, so two results saved at the same moment can't overwrite each other's updates.
+    b = c.execute(select(brackets.c.id).where(brackets.c.division_id == division_id)
+                  .with_for_update()).first()
     if not b:
         return None, None, None
     ms = _load(c, b[0])

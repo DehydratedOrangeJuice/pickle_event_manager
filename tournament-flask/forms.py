@@ -5,7 +5,7 @@ import contacts
 import db
 import security as sec
 import validate
-from validate import to_int  # noqa: F401  (app.py imports it from here)
+from validate import to_int
 
 
 def clean(value, limit=200, multiline=False):

@@ -23,7 +23,7 @@ import forms
 import security as sec
 import validate
 from dates import date_block
-from forms import clean as _clean, to_int as _int
+from validate import text as _clean, to_int as _int
 
 try:  # .env is optional; python-dotenv is in requirements.txt
     from dotenv import load_dotenv
@@ -449,15 +449,8 @@ def _register_admin_routes(app):
     def admin_update_division(div_id):
         _, dv = _division_or_404(div_id)
         vals, err = forms.division_form(request.form, with_format=False)
-        taken = db.division_taken(div_id)
-        if not err and vals["cap"] < taken:
-            err = (f"{taken} teams already hold a slot in this division, so the cap can't go below "
-                   f"{taken}. Reject or cancel entries first.")
-        if err:
-            flash(err, "error")
-        else:
-            db.set_division(div_id, **vals)
-            flash(f"Division {vals['name']} saved.", "ok")
+        err = err or db.set_division(div_id, **vals)
+        flash(err or f"Division {vals['name']} saved.", "error" if err else "ok")
         return redirect(url_for("admin_event", event_id=dv["event_id"], div=div_id) + "#registrations")
 
     @app.post("/admin/e/<int:event_id>/registrations")
@@ -489,7 +482,7 @@ def _register_admin_routes(app):
         action = f.get("action")
         note = _clean(f.get("note"), 500) or None
         if action == "extend":
-            err = db.extend_hold(reg_id, _int(f.get("hours"), 24, 1, 720))
+            err = db.extend_hold(reg_id, _int(f.get("hours"), 24, 1, db.MAX_HOLD_HOURS))
         elif action in ("confirmed", "rejected", "cancelled", "pending"):
             err = db.set_status(reg_id, action, note)
         else:

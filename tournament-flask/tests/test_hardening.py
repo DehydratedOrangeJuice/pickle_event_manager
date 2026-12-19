@@ -197,3 +197,21 @@ def test_registering_still_works_end_to_end(client, db, event):
     ev_id, dbl, _ = event
     r = post(client, f"/e/{ev_id}/register/{dbl}", team())
     assert r.status_code == 302
+
+
+def test_set_division_refuses_cap_below_taken(db, event):
+    ev_id, dbl, _ = event
+    _reg(db, ev_id, dbl, 1)
+    _reg(db, ev_id, dbl, 2)
+    assert "can't go below 2" in db.set_division(dbl, cap=1)
+    assert db.get_division(dbl)["cap"] == 2
+    assert db.set_division(dbl, cap=2, name="Mixed 4.0") is None
+    assert db.get_division(dbl)["name"] == "Mixed 4.0"
+
+
+def test_extend_hold_bounds(db, event):
+    ev_id, dbl, _ = event
+    r = _reg(db, ev_id, dbl)
+    for bad in (0, -5, 721, 10**9, "24", None):
+        assert db.extend_hold(r["id"], bad)
+    assert db.extend_hold(r["id"], 48) is None
