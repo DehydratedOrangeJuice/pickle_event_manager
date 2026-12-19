@@ -36,7 +36,8 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 - Expired holds flip to `expired` and free their slot. Rejecting also frees a slot.
 - Confirming, extending or reviving an `expired`/`rejected`/`cancelled` entry must re-check the cap.
 - Divisions are `singles` (one player) or `doubles` (two players). Mostly doubles.
-- Each registration has ONE team contact: `contact_email` and `contact_phone` (separate, both required). Other players give names only.
+- Each registration has ONE team contact: `contact_email` and `contact_phone` (separate, both required, checked in `db.register` via `validate.py`). Other players give names only. The two players of a doubles team need different names.
+- A division's cap can't be set below the number of teams already holding a slot.
 - Each event has an `organizer` and at least one organizer contact (`organizer_contact`, one per line, up to 6: phone, email, social page or link; both required in admin) and a `payment_mode`: `bank_transfer` or `in_person`.
 - Bank-transfer events need payment details text (account name/number) and can have their own QR. In-person events have no QR; switching to in person deletes it. There is NO site-wide QR (removed 2026-12-19: events can be run by different organizers).
 - After registering, show: reference code, fee, hold deadline, how to pay (QR + details, or in person), the organizer contact, and a link to the status page.
@@ -55,6 +56,7 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 
 ## App layout
 - `app.py`: app factory, public routes (`/`, `/e/<id>`, `/e/<id>/register/<div>`, `/e/<id>/bracket/<div>`, `/r/<ref>`, `/status`, `/qr/<id>`, `/privacy`), admin routes under `/admin` (bracket: `/admin/d/<div>/bracket`), `seed-demo` CLI command.
+- `validate.py` (2026-12-19): pure input checks shared by `forms.py` and `db.py`. `text()` drops control/invisible characters (a NUL byte breaks Postgres inserts) and extra spaces; `person_name` (1+ letter, max 100, no `< > { } [ ] \ | @ =`), `email`, `phone` (7 to 15 digits; stored without spaces, `+63 9xx` stored as `09xx`; `pretty_phone` / the `phone` filter show it as `0917 123 4567`), `ref_code`, bounded `to_int`. Every `<int:...>` route id is capped at the database maximum, so a huge id is a 404, not a 500. `tests/test_validation.py` throws bad input at every form.
 - `forms.py`: form checkers (`event_form`, `division_form`), `to_int`/`clean`, QR upload reading. `dates.py`: `date_block` for the event-card calendar. `brackets.sections()` groups matches for the bracket pages; `db.division_overview()` feeds the admin event page.
 - `contacts.py`: splits/joins the organizer contact lines and turns them into buttons (phone → tel:, email → mailto:, Facebook/Instagram/Messenger/TikTok/WhatsApp/Viber/X/YouTube links get the platform's look via `templates/_contacts.html`; only http(s) links become links). The new-event form also takes an optional payment QR.
 - `brackets.py`: bracket shapes, seeding, byes, match numbers and round names (pure Python, unit-tested).
@@ -74,6 +76,7 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 - [x] Privacy notice + consent checkbox (Philippine Data Privacy Act)
 - [x] Validate and size-limit QR uploads (images only)
 - [x] Secrets only via environment variables, never in code or git
+- [x] Validate every form field on the server (types, ranges, lengths, email/phone format, no control characters), not only in the browser
 
 ## Conventions
 - Keep `db.py` as the only place that touches the database. Routes call its functions.

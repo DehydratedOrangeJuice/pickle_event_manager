@@ -217,18 +217,18 @@
       </label>
       {% endif %}
       <label class="block text-sm font-medium">{{ 'Full name' if cur and cur.format == 'singles' else 'Player 1 name' }}
-        <input name="p1_name" required maxlength="200" class="{{ input_cls() }}">
+        <input name="p1_name" required maxlength="100" class="{{ input_cls() }}">
       </label>
       {% if not cur or cur.format == 'doubles' %}
       <label class="block text-sm font-medium">Player 2 name{% if not cur %} <span class="text-xs font-normal text-slate-500">(doubles only)</span>{% endif %}
-        <input name="p2_name" maxlength="200" class="{{ input_cls() }}">
+        <input name="p2_name" maxlength="100" class="{{ input_cls() }}">
       </label>
       {% endif %}
       <label class="block text-sm font-medium">Contact email
-        <input name="contact_email" type="email" required maxlength="200" class="{{ input_cls() }}" inputmode="email">
+        <input name="contact_email" type="email" required maxlength="254" class="{{ input_cls() }}" inputmode="email">
       </label>
       <label class="block text-sm font-medium">Contact mobile
-        <input name="contact_phone" type="tel" required maxlength="50" class="{{ input_cls() }}" inputmode="tel" placeholder="0917 123 4567">
+        <input name="contact_phone" type="tel" required maxlength="25" pattern="\+?[0-9 \(\)\.\-]{7,25}" title="Digits, spaces and dashes, e.g. 0917 123 4567" class="{{ input_cls() }}" inputmode="tel" placeholder="0917 123 4567">
       </label>
       <label class="block text-sm font-medium sm:col-span-2">Note <span class="text-xs font-normal text-slate-500">(optional)</span>
         <input name="note" maxlength="500" class="{{ input_cls() }}" placeholder="Paid cash at the club">
@@ -253,7 +253,7 @@
         </div>
         <span class="shrink-0">{{ badge(r.status) }}</span>
       </div>
-      <div class="mt-1 truncate text-sm"><a class="text-court-700 underline" href="mailto:{{ r.contact_email }}">{{ r.contact_email }}</a> · <a class="text-court-700 underline" href="tel:{{ r.contact_phone }}">{{ r.contact_phone }}</a></div>
+      <div class="mt-1 truncate text-sm"><a class="text-court-700 underline" href="mailto:{{ r.contact_email }}">{{ r.contact_email }}</a> · <a class="text-court-700 underline" href="tel:{{ r.contact_phone }}">{{ r.contact_phone | phone }}</a></div>
       <div class="text-xs text-slate-500">{% if needs_action %}<span class="font-semibold text-amber-800">Hold until {{ r.hold_until | manila }}</span>{% else %}Registered {{ r.created_at | manila }}{% endif %}{% if r.admin_note %} · Note: {{ r.admin_note }}{% endif %}</div>
       <form method="post" action="{{ url_for('admin_reg_action', reg_id=r.id) }}" class="mt-2 flex flex-wrap items-center gap-1.5 sm:gap-2">
         {{ csrf() }}

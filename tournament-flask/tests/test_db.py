@@ -3,7 +3,7 @@ from sqlalchemy import update
 
 
 def _reg(db, ev, dv, n="A"):
-    return db.register(ev["id"], dv["id"], n, f"{n.lower()}@example.com", "0917", "Partner " + n)
+    return db.register(ev["id"], dv["id"], n, f"{n.lower()}@example.com", "0917 000 1111", "Partner " + n)
 
 
 def _force_expire(db, ref):
@@ -70,7 +70,7 @@ def test_singles_registration_needs_no_partner(db):
     ev = db.list_events()[0]
     db.add_division(ev["id"], "Open Singles", "singles", 8, 300)
     dv = db.list_divisions(ev["id"])[0]
-    ref, err = db.register(ev["id"], dv["id"], "Solo Player", "solo@example.com", "0917")
+    ref, err = db.register(ev["id"], dv["id"], "Solo Player", "solo@example.com", "0917 000 1111")
     assert err is None and db.get_by_ref(ref)["p2_name"] is None
 
 
@@ -94,7 +94,7 @@ def test_new_events_hold_24_hours_by_default(db):
     assert ev["hold_hours"] == 24
     db.add_division(ev["id"], "Open", "singles", 4, 0)
     dv = db.list_divisions(ev["id"])[0]
-    ref, _ = db.register(ev["id"], dv["id"], "P", "p@example.com", "0917")
+    ref, _ = db.register(ev["id"], dv["id"], "P", "p@example.com", "0917 000 1111")
     assert abs(_hold_hours(db, ref) - 24) < 0.01
 
 
@@ -120,7 +120,7 @@ def test_team_contact_is_stored_once(db, division):
     assert err is None
     r = db.get_by_ref(ref)
     assert (r["p1_name"], r["p2_name"]) == ("Ana", "Ben")
-    assert (r["contact_email"], r["contact_phone"]) == ("ana@example.com", "0917 123 4567")
+    assert (r["contact_email"], r["contact_phone"]) == ("ana@example.com", "09171234567")  # stored without spaces
     assert "p1_contact" not in r and "p2_contact" not in r
 
 
@@ -135,7 +135,7 @@ def test_contact_email_and_phone_are_required(db, division):
 
 def test_doubles_needs_partner_name(db, division):
     ev, dv = division
-    ref, err = db.register(ev["id"], dv["id"], "A", "a@example.com", "0917")
+    ref, err = db.register(ev["id"], dv["id"], "A", "a@example.com", "0917 000 1111")
     assert ref is None and "partner" in err
 
 

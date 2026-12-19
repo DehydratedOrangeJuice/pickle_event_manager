@@ -95,7 +95,7 @@ def test_register_flow_shows_ref_qr_and_hides_contact(client, db, event):
 
 def test_status_lookup_redirects_and_adds_prefix(client, db, event):
     ev_id, _, sgl = event
-    ref, _ = db.register(ev_id, sgl, "Solo", "s@example.com", "0918")
+    ref, _ = db.register(ev_id, sgl, "Solo", "s@example.com", "0918 000 1111")
     r = post(client, "/status", {"ref": ref[3:].lower()})
     assert r.headers["Location"].endswith(f"/r/{ref}")
     assert client.get("/r/PK-NOPE1234").status_code == 404
@@ -140,7 +140,7 @@ def test_register_rate_limit(client, db, event):
     db.add_division(ev_id, "Big", "singles", 100, 0)
     big = db.list_divisions(ev_id)[-1]["id"]
     codes = [post(client, f"/e/{ev_id}/register/{big}",
-                  team(contact_email=f"p{i}@example.com", contact_phone=f"09{i}")).status_code
+                  team(contact_email=f"p{i}@example.com", contact_phone=f"0917 000 00{i:02d}")).status_code
              for i in range(11)]
     assert codes[:10] == [302] * 10 and codes[10] == 429
 
@@ -148,8 +148,8 @@ def test_register_rate_limit(client, db, event):
 def test_pending_limit_per_contact(db, event):
     ev_id, _, sgl = event
     for i in range(3):
-        assert db.register(ev_id, sgl, f"P{i}", "same@example.com", f"0{i}")[1] is None
-    ref, err = db.register(ev_id, sgl, "P4", "SAME@example.com", "099")
+        assert db.register(ev_id, sgl, f"P{i}", "same@example.com", f"0917 000 000{i}")[1] is None
+    ref, err = db.register(ev_id, sgl, "P4", "SAME@example.com", "0917 000 0099")
     assert ref is None and "unpaid" in err
 
 
@@ -161,7 +161,7 @@ def test_wrong_division_for_event_is_404(client, db, event):
 
 def test_ref_codes_are_long_and_readable(db, event):
     ev_id, _, sgl = event
-    ref, _ = db.register(ev_id, sgl, "P", "p@example.com", "0917")
+    ref, _ = db.register(ev_id, sgl, "P", "p@example.com", "0917 000 1111")
     assert re.fullmatch(r"PK-[A-HJKMNP-Z2-9]{8}", ref)
 
 
@@ -220,7 +220,7 @@ def test_admin_close_event(client, db, event):
 
 def test_admin_confirm_reject_extend(client, db, event):
     ev_id, dbl, _ = event
-    ref, _ = db.register(ev_id, dbl, "A", "a@example.com", "01", "B")
+    ref, _ = db.register(ev_id, dbl, "A", "a@example.com", "0917 000 0001", "B")
     reg = db.get_by_ref(ref)
     login(client)
     page = client.get(f"/admin/e/{ev_id}").get_data(as_text=True)
@@ -238,11 +238,11 @@ def test_admin_confirm_reject_extend(client, db, event):
 
 def test_admin_confirm_full_division_shows_error(client, db, event):
     ev_id, dbl, _ = event
-    ref, _ = db.register(ev_id, dbl, "A", "a@example.com", "01", "B")
+    ref, _ = db.register(ev_id, dbl, "A", "a@example.com", "0917 000 0001", "B")
     reg = db.get_by_ref(ref)
     db.set_status(reg["id"], "rejected")
-    db.register(ev_id, dbl, "C", "c@example.com", "02", "D")
-    db.register(ev_id, dbl, "E", "e@example.com", "03", "F")
+    db.register(ev_id, dbl, "C", "c@example.com", "0917 000 0002", "D")
+    db.register(ev_id, dbl, "E", "e@example.com", "0917 000 0003", "F")
     login(client)
     r = post(client, f"/admin/reg/{reg['id']}", {"action": "confirmed", "event_id": ev_id}, follow_redirects=True)
     assert "full" in r.get_data(as_text=True).lower()
@@ -327,7 +327,11 @@ def test_qr_upload_size_limit(client, db, event):
 
 def test_csv_export_neutralises_formulas(client, db, event):
     ev_id, dbl, _ = event
-    db.register(ev_id, dbl, "=HYPERLINK(\"http://x\")", "a@example.com", "+639171112222", "@B")
+    # The forms refuse these names now, but older rows and notes can still hold them.
+    ref, _ = db.register(ev_id, dbl, "Ana", "a@example.com", "0917 111 2222", "Bea")
+    with db.engine().begin() as c:
+        c.execute(db.registrations.update().where(db.registrations.c.ref == ref).values(
+            p1_name="=HYPERLINK(\"http://x\")", p2_name="@B", contact_phone="+639171112222"))
     login(client)
     r = client.get(f"/admin/e/{ev_id}/export.csv")
     text = r.get_data(as_text=True)
@@ -397,11 +401,11 @@ def test_admin_adds_a_team(client, db, event):
     assert solo["status"] == "pending" and solo["p2_name"] is None
     # doubles still needs a partner, and a division from another event is refused
     post(client, f"/admin/e/{ev_id}/registrations",
-         {"division_id": dbl, "p1_name": "Alone", "contact_email": "a@example.com", "contact_phone": "1"})
+         {"division_id": dbl, "p1_name": "Alone", "contact_email": "a@example.com", "contact_phone": "0917 000 0011"})
     other = db.add_event("Other", "", "", 24, "x", "Org", "1", "bank_transfer")
     other_div = db.add_division(other, "D", "singles", 4, 0)
     post(client, f"/admin/e/{ev_id}/registrations",
-         {"division_id": other_div, "p1_name": "X", "contact_email": "x@example.com", "contact_phone": "2"})
+         {"division_id": other_div, "p1_name": "X", "contact_email": "x@example.com", "contact_phone": "0917 000 0012"})
     assert len(db.list_registrations(ev_id)) == 2 and not db.list_registrations(other)
 
 
@@ -411,7 +415,7 @@ def test_admin_add_team_respects_the_cap(client, db, event):
     login(client)
     for name in ("One", "Two"):
         post(client, f"/admin/e/{ev_id}/registrations",
-             {"division_id": sgl, "p1_name": name, "contact_email": f"{name}@example.com", "contact_phone": name})
+             {"division_id": sgl, "p1_name": name, "contact_email": f"{name}@example.com", "contact_phone": "0917 000 0013"})
     assert [r["p1_name"] for r in db.list_registrations(ev_id)] == ["One"]
 
 
