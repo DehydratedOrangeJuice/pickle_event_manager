@@ -81,21 +81,25 @@
 </div>
 
 <section id="registrations" class="mt-6">
-  {# ---- Division tabs: All, one per division, then + Division ---- #}
-  <nav class="flex gap-1 overflow-x-auto border-b border-slate-200 text-sm" aria-label="Division">
+  {# ---- Division tabs: All, one per division, then + Division. They wrap onto more
+       rows instead of scrolling sideways, so every division is one tap away on a phone. ---- #}
+  <nav class="flex flex-wrap gap-2 text-sm" aria-label="Division">
     {% set tabs = [(0, 'All divisions', pending_total)] %}
     {% for d in divisions %}{% set _ = tabs.append((d.id, d.name, pending.get(d.id, 0))) %}{% endfor %}
     {% for id, name, p in tabs %}
       {% set active = div_filter == id %}
+      {% if active %}{% set cls = 'bg-court-700 text-paper shadow-sm ring-1 ring-court-700' %}
+      {% elif p %}{% set cls = 'bg-amber-50 text-ink ring-1 ring-amber-300 hover:ring-amber-400' %}
+      {% else %}{% set cls = 'bg-surface text-ink ring-1 ring-slate-300 hover:ring-court-600' %}{% endif %}
       <a data-swap href="{{ url_for('admin_event', event_id=ev.id, div=id or None, status=status_filter or None) }}#registrations"
-         class="-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 font-medium
-                {{ 'border-court-700 text-court-700' if active else 'border-transparent text-slate-600 hover:text-ink' }}
-                {{ 'bg-amber-50' if p and not active }}"
+         class="flex min-h-[2.75rem] items-center gap-2 rounded-lg px-3.5 py-2 font-semibold {{ cls }}"
          {{ 'aria-current="page"' | safe if active }}>
         {{ name }}{% if p %}<span class="{{ warn_pill }}" title="{{ p }} to review">{{ p }}</span>{% endif %}
       </a>
     {% endfor %}
-    <a href="#new-division" class="-mb-px flex shrink-0 items-center whitespace-nowrap border-b-2 border-transparent px-3 py-2 font-medium text-court-700 hover:underline">+ Division</a>
+    <a href="#new-division" class="flex min-h-[2.75rem] items-center gap-1 rounded-lg border-2 border-dashed border-court-600 px-3.5 py-2 font-semibold text-court-700 hover:bg-court-50">
+      <span aria-hidden="true" class="text-base leading-none">+</span> Division
+    </a>
   </nav>
 
   {# ---- New division: hidden until "+ Division" (always shown while there are none) ---- #}

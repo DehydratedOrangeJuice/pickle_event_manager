@@ -47,7 +47,7 @@
           <a href="{{ url_for('admin_home') }}" class="hover:text-ball">Admin</a>
           <form method="post" action="{{ url_for('admin_logout') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="hover:text-ball">Log out</button>
+            <button class="whitespace-nowrap hover:text-ball">Log out</button>
           </form>
         {% endif %}
       </nav>

@@ -2,7 +2,24 @@
 {% from "_macros.html" import csrf, input_cls, btn_cls, card_cls, tile_cls with context %}
 {% block title %}Admin · Pikol Bacolod Events{% endblock %}
 {% block content %}
-<h1 class="text-2xl font-extrabold tracking-tight">Events</h1>
+<div class="flex items-center justify-between gap-2">
+  <h1 class="text-2xl font-extrabold tracking-tight">Events</h1>
+  <a href="#new-event" class="{{ btn_cls() }}">+ New event</a>
+</div>
+
+{# New event: hidden until "+ New event" (open when there are no events or the last try had an error) #}
+{% set show_form = not events or ev %}
+<section id="new-event" {{ 'data-panel' if not show_form }} class="scroll-mt-4 mt-4 {{ card_cls() }}">
+  <div class="flex items-center justify-between gap-2">
+    <h2 class="text-lg font-bold">New event</h2>
+    {% if events %}<a href="#" data-close class="{{ btn_cls('secondary') }}">Cancel</a>{% endif %}
+  </div>
+  <form method="post" action="{{ url_for('admin_create_event') }}" class="mt-3 grid gap-4 sm:grid-cols-2">
+    {{ csrf() }}
+    {% include "admin/_event_fields.html" %}
+    <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Create event</button></div>
+  </form>
+</section>
 {% if events %}
 <ul class="mt-4 space-y-3">
   {% for ev in events %}
@@ -23,16 +40,9 @@
   {% endfor %}
 </ul>
 {% else %}
-<p class="mt-4 text-slate-600">No events yet. Create the first one below.</p>
+<p class="mt-4 text-slate-600">No events yet. Create the first one above.</p>
 {% endif %}
 
-<section class="mt-8 {{ card_cls() }}">
-  <h2 class="text-lg font-bold">New event</h2>
-  <form method="post" action="{{ url_for('admin_create_event') }}" class="mt-3 grid gap-4 sm:grid-cols-2">
-    {{ csrf() }}
-    {% include "admin/_event_fields.html" %}
-    <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Create event</button></div>
-  </form>
-</section>
+
 
 {% endblock %}

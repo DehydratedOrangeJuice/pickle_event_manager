@@ -20,6 +20,8 @@ html.dark .bg-court-100 { background-color: #1d4070; }
 html.dark .ring-court-100 { --tw-ring-color: #24497a; }
 html.dark .bg-court-700 { background-color: #2a5a94; }
 html.dark .border-court-700 { border-color: #a9c7ee; }
+html.dark .border-court-600 { border-color: #5b8fd0; }
+html.dark .ring-court-700 { --tw-ring-color: #2a5a94; }
 html.dark .hover\:bg-court-800:hover { background-color: #336aa8; }
 html.dark .bg-amber-50 { background-color: #2a3540; }
 html.dark .bg-court-600 { background-color: #5b8fd0; }
