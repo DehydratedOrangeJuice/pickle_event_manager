@@ -381,8 +381,15 @@ def _register_admin_routes(app):
             elif r["status"] == "confirmed":
                 confirmed[r["division_id"]] = confirmed.get(r["division_id"], 0) + 1
         formats = db.bracket_formats(event_id)
-        # "Ready": enough paid teams for a bracket, and none drawn yet.
-        ready = {d for d, n in confirmed.items() if n >= 2 and d not in formats}
+        # Bracket status per division: ready (2+ paid teams, no bracket yet),
+        # ongoing (bracket drawn, no champion) or finished (champion declared).
+        states = {}
+        for d, n in confirmed.items():
+            if d in formats:
+                b = db.get_bracket(d)
+                states[d] = "finished" if b and b["champion"] else "ongoing"
+            elif n >= 2:
+                states[d] = "ready"
         div_filter = _int(request.args.get("div"), 0)
         if div_filter not in pending:
             div_filter = 0
@@ -396,7 +403,7 @@ def _register_admin_routes(app):
         if status_filter:
             regs = [r for r in regs if r["status"] == status_filter]
         return render_template("admin/event.html", ev=ev, divisions=divisions,
-                               bracket_formats=formats, ready=ready,
+                               bracket_formats=formats, states=states,
                                regs=regs, counts=counts, total=total, pending=pending,
                                status_filter=status_filter, div_filter=div_filter,
                                has_qr=db.has_event_qr(event_id),

@@ -415,17 +415,21 @@ def test_admin_add_team_respects_the_cap(client, db, event):
     assert [r["p1_name"] for r in db.list_registrations(ev_id)] == ["One"]
 
 
-def test_admin_marks_divisions_ready_for_a_bracket(client, db, event):
+def test_admin_shows_bracket_status_ready_ongoing_finished(client, db, event):
     ev_id, dbl, _ = event
     login(client)
-    assert "Ready to draw" not in client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
+    assert "Ready</span>" not in client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
     for i in range(2):
         ref, _ = db.register(ev_id, dbl, f"P{i}", f"p{i}@example.com", f"0917 000 000{i}", f"Q{i}")
         db.set_status(db.get_by_ref(ref)["id"], "confirmed")
-    assert "Ready to draw" in client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
+    assert "Ready</span>" in client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
     db.create_bracket(dbl, "single_elim")
     page = client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
-    assert "Ready to draw" not in page and "bracket drawn" in page
+    assert "Ready</span>" not in page and "Ongoing</span>" in page
+    final = db.get_bracket(dbl)["matches"][0]
+    db.record_result(dbl, final["id"], 1)
+    page = client.get(f"/admin/e/{ev_id}?div={dbl}").get_data(as_text=True)
+    assert "Ongoing</span>" not in page and "Finished</span>" in page
 
 
 def test_event_cards_show_a_big_date():
