@@ -1,0 +1,93 @@
+{# Bracket drawing, shared by the public and admin pages.
+   Call: {% from "_bracket.html" import bracket with context %} then {{ bracket(b, sections, admin) }}.
+   Shows team names only, never contact details. #}
+
+{% macro slot_label(b, m, i) -%}
+  {%- set t = m['team' ~ i] -%}
+  {%- set src = m['from' ~ i] -%}
+  {%- if t -%}{{ b.teams.get(t, 'Team removed') }}
+  {%- elif m.state in ('bye', 'done') or not src -%}Bye
+  {%- elif src[1] -%}{{ 'Winner' if src[0] == 'W' else 'Loser' }} of match {{ src[1] }}
+  {%- else -%}To be decided{%- endif -%}
+{%- endmacro %}
+
+{% macro team_row(b, m, i, admin) -%}
+  {%- set t = m['team' ~ i] -%}
+  {%- set won = m.state == 'done' and m.winner == t -%}
+  {%- set lost = m.state == 'done' and m.winner != t -%}
+  {%- set cls = 'flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm ' ~
+      ('bg-court-700 font-bold text-paper' if won else ('text-slate-400' if lost else ('text-ink' if t else 'italic text-slate-400'))) -%}
+  {%- if admin and m.state in ('ready', 'done') -%}
+    <button name="winner" value="{{ i }}" class="{{ cls }} {{ '' if won else 'hover:bg-court-50' }}" title="Mark as winner">
+      <span class="truncate {{ 'line-through decoration-slate-300' if lost }}">{{ slot_label(b, m, i) }}</span>
+      <span class="shrink-0 text-xs {{ 'text-ball' if won else 'text-court-700' }}">{{ '✓ Won' if won else 'Won?' }}</span>
+    </button>
+  {%- else -%}
+    <div class="{{ cls }}">
+      <span class="truncate {{ 'line-through decoration-slate-300' if lost }}">{{ slot_label(b, m, i) }}</span>
+      {%- if won %}<span class="shrink-0 text-xs text-ball">✓</span>{% endif -%}
+    </div>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro match_card(b, m, admin) -%}
+  {%- if m.state == 'bye' and not m.winner -%}
+    <div class="h-10" aria-hidden="true"></div>
+  {%- elif m.state == 'bye' -%}
+    <div class="rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500">
+      <span class="font-medium text-slate-700">{{ b.teams.get(m.winner, '') }}</span> · bye, goes through
+    </div>
+  {%- else -%}
+  <div id="m{{ m.id }}" class="overflow-hidden rounded-lg bg-paper shadow-sm ring-1 {{ 'ring-court-600' if m.state == 'ready' else 'ring-slate-200' }} {{ 'opacity-60' if m.state == 'skipped' }}">
+    <div class="flex items-center justify-between bg-slate-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+      <span>{{ 'Match %d' % m.num if m.num else 'Bye' }}</span>
+      <span>{% if m.state == 'ready' %}<span class="text-court-700">Up next</span>{% elif m.state == 'skipped' %}Not needed{% elif m.state == 'done' and m.score %}{{ m.score }}{% elif m.state == 'done' %}Final{% endif %}</span>
+    </div>
+    {%- if m.state == 'skipped' -%}
+      <p class="px-3 py-2 text-xs text-slate-500">The winners-bracket team won the grand final.</p>
+    {%- elif admin and m.state in ('ready', 'done') -%}
+    <form method="post" action="{{ url_for('admin_match', div_id=b.division_id, match_id=m.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {# Score row comes first in the page so Enter in the score box presses Save, not a team. #}
+      <div class="flex flex-col">
+        <div class="order-last flex items-center gap-1 border-t border-slate-200 p-1.5">
+          <input name="score" maxlength="60" value="{{ m.score or '' }}" placeholder="Score, e.g. 11-7, 11-9" aria-label="Score for match {{ m.num }}" class="min-w-0 flex-1 rounded border border-slate-300 px-2 py-1 text-xs">
+          <button name="action" value="score" class="rounded px-2 py-1 text-xs font-semibold text-court-700 hover:bg-court-50">Save</button>
+          {% if m.state == 'done' %}<button name="action" value="clear" class="rounded px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Clear</button>{% endif %}
+        </div>
+        <div class="divide-y divide-slate-200">{{ team_row(b, m, 1, admin) }}{{ team_row(b, m, 2, admin) }}</div>
+      </div>
+    </form>
+    {%- else -%}
+      <div class="divide-y divide-slate-200">{{ team_row(b, m, 1, admin) }}{{ team_row(b, m, 2, admin) }}</div>
+    {%- endif -%}
+  </div>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro bracket(b, sections, admin=False) -%}
+{% if b.champion %}
+  <div class="mt-4 flex items-center gap-3 rounded-2xl bg-court-900 p-4 text-paper shadow">
+    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ball text-xl" aria-hidden="true">🏆</span>
+    <div>
+      <div class="text-xs font-semibold uppercase tracking-wide text-court-100">Champion</div>
+      <div class="text-lg font-extrabold">{{ b.teams.get(b.champion, '') }}</div>
+    </div>
+  </div>
+{% endif %}
+{% for title, rounds in sections %}
+  {% if title %}<h2 class="mt-6 text-lg font-bold">{{ title }}</h2>{% endif %}
+  <div class="-mx-4 mt-3 overflow-x-auto px-4 pb-3">
+    <div class="flex min-w-max items-stretch gap-4">
+      {% for name, ms in rounds %}
+      <div class="flex w-60 flex-col">
+        <div class="mb-2 text-xs font-bold uppercase tracking-wide text-court-700">{{ name }}</div>
+        <div class="flex flex-1 flex-col justify-around gap-3">
+          {% for m in ms %}{{ match_card(b, m, admin) }}{% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+{% endfor %}
+{%- endmacro %}

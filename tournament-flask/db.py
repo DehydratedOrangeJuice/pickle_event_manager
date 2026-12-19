@@ -1,8 +1,10 @@
 """Data layer. SQLite locally; set DATABASE_URL (e.g. Supabase Postgres) in production."""
-import os, secrets
+import os, random, secrets
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import (create_engine, MetaData, Table, Column, Integer, String, Text,
                         DateTime, LargeBinary, ForeignKey, select, update, insert, delete, func, or_)
+
+import brackets as bk
 
 DEFAULT_HOLD_HOURS = 24
 QR_PREFIX = "qr"            # payment QR assets are named "qr:<event_id>"
@@ -48,6 +50,26 @@ registrations = Table("registrations", meta,
     Column("status", String(20), default="pending"),  # pending|confirmed|rejected|expired|cancelled
     Column("created_at", DateTime), Column("hold_until", DateTime),
     Column("admin_note", Text))
+# Brackets are optional: a division has one only if the organizer draws it.
+# New tables, so create_all adds them to an existing pikol.db without touching the others.
+brackets = Table("brackets", meta,
+    Column("id", Integer, primary_key=True),
+    Column("division_id", ForeignKey("divisions.id"), nullable=False, unique=True),
+    Column("format", String(20), nullable=False),     # one of brackets.FORMATS
+    Column("size", Integer, nullable=False),          # first-round slots (power of two)
+    Column("created_at", DateTime))
+matches = Table("matches", meta,
+    Column("id", Integer, primary_key=True),
+    Column("bracket_id", ForeignKey("brackets.id"), nullable=False, index=True),
+    Column("side", String(1), nullable=False),        # W winners/main, L losers, F grand final
+    Column("round", Integer, nullable=False), Column("pos", Integer, nullable=False),
+    Column("num", Integer),                           # match number shown to players; None for byes
+    Column("src1_id", Integer), Column("src1_kind", String(1)),  # feeding match and W/L, or None
+    Column("src2_id", Integer), Column("src2_kind", String(1)),  # for a draw slot
+    Column("team1_id", Integer), Column("team2_id", Integer),    # registrations.id; worked out
+    Column("winner_id", Integer),                     # recorded result (or the team through a bye)
+    Column("score", String(60)),                      # free text, e.g. "11-7, 9-11, 11-5"
+    Column("state", String(10)))                      # brackets.WAITING / READY / DONE / BYE / SKIPPED
 assets = Table("assets", meta,
     Column("name", String(50), primary_key=True), Column("data", LargeBinary))
 
@@ -290,3 +312,174 @@ def has_event_qr(event_id):
 def get_event_qr(event_id):
     """The event's payment QR, or None. In-person events never have one."""
     return get_asset(_event_qr_name(event_id))
+
+
+# ---- brackets ----
+def team_name(r):
+    return r["p1_name"] + (f" & {r['p2_name']}" if r.get("p2_name") else "")
+
+def confirmed_teams(division_id):
+    """Confirmed entries of a division, oldest first. These are the teams a bracket can use."""
+    with engine().begin() as c:
+        _expire(c)
+        rows = c.execute(select(registrations.c.id, registrations.c.p1_name, registrations.c.p2_name)
+                         .where(registrations.c.division_id == division_id,
+                                registrations.c.status == "confirmed")
+                         .order_by(registrations.c.created_at, registrations.c.id)).mappings()
+        return [dict(r, name=team_name(r)) for r in rows]
+
+def bracket_formats(event_id):
+    """{division_id: format} for the divisions of an event that have a bracket."""
+    with engine().connect() as c:
+        return dict(c.execute(select(brackets.c.division_id, brackets.c.format)
+                              .join(divisions, divisions.c.id == brackets.c.division_id)
+                              .where(divisions.c.event_id == event_id)).all())
+
+def _as_bk(m):
+    """A matches row in the shape brackets.resolve() wants."""
+    key = (m["side"], m["round"], m["pos"])
+    return {"id": m["id"], "key": key, "side": m["side"], "round": m["round"], "pos": m["pos"],
+            "src1": None, "src2": None, "team1": m["team1_id"], "team2": m["team2_id"],
+            "winner": m["winner_id"], "num": m["num"], "score": m["score"], "state": m["state"],
+            "_src": ((m["src1_id"], m["src1_kind"]), (m["src2_id"], m["src2_kind"]))}
+
+def _load(c, bracket_id):
+    rows = [dict(r) for r in c.execute(select(matches).where(matches.c.bracket_id == bracket_id)
+                                       .order_by(matches.c.id)).mappings()]
+    ms = [_as_bk(r) for r in rows]
+    key_of = {m["id"]: m["key"] for m in ms}
+    for m in ms:
+        for i, (sid, kind) in enumerate(m.pop("_src"), start=1):
+            m[f"src{i}"] = (key_of[sid], kind) if sid else None
+        m["_saved"] = (m["team1"], m["team2"], m["winner"], m["state"], m["score"])  # as stored
+    return ms
+
+def _resolve_and_save(c, bracket_id, ms):
+    """Work out every match from the draw and the recorded results, and save what changed."""
+    champion = bk.resolve(ms)
+    for m in ms:
+        if m["state"] != bk.DONE:
+            m["score"] = None
+        if (m["team1"], m["team2"], m["winner"], m["state"], m["score"]) != m["_saved"]:
+            c.execute(update(matches).where(matches.c.id == m["id"]).values(
+                team1_id=m["team1"], team2_id=m["team2"], winner_id=m["winner"],
+                state=m["state"], score=m["score"]))
+    return champion
+
+def create_bracket(division_id, fmt, team_ids=None, shuffle=False):
+    """Draw a bracket for a division from its confirmed teams. `team_ids` is the seeding,
+    best first (default: registration order); `shuffle` makes it a random draw.
+    Returns (bracket_id, None) or (None, error message)."""
+    if fmt not in bk.FORMATS:
+        return None, "Choose a bracket format."
+    confirmed = [t["id"] for t in confirmed_teams(division_id)]
+    team_ids = list(confirmed if team_ids is None else team_ids)
+    if len(set(team_ids)) != len(team_ids) or set(team_ids) - set(confirmed):
+        return None, "Only confirmed teams of this division can be in the bracket, once each."
+    if len(team_ids) < bk.MIN_TEAMS[fmt]:
+        return None, f"{bk.FORMATS[fmt]} needs at least {bk.MIN_TEAMS[fmt]} confirmed teams."
+    if len(team_ids) > bk.MAX_TEAMS:
+        return None, f"A bracket can have at most {bk.MAX_TEAMS} teams."
+    if shuffle:
+        random.SystemRandom().shuffle(team_ids)
+    plan = bk.build(fmt, team_ids)
+    with engine().begin() as c:
+        if c.execute(select(brackets.c.id).where(brackets.c.division_id == division_id)).first():
+            return None, "This division already has a bracket. Delete it first to draw again."
+        bid = c.execute(insert(brackets).values(division_id=division_id, format=fmt,
+                                                size=bk.bracket_size(len(team_ids)),
+                                                created_at=now())).inserted_primary_key[0]
+        ids = {}
+        for m in plan:
+            vals = {"bracket_id": bid, "side": m["side"], "round": m["round"], "pos": m["pos"],
+                    "team1_id": m["team1"], "team2_id": m["team2"]}
+            for i in (1, 2):
+                src = m[f"src{i}"]
+                if src:
+                    vals[f"src{i}_id"], vals[f"src{i}_kind"] = ids[src[0]], src[1]
+            ids[m["key"]] = c.execute(insert(matches).values(**vals)).inserted_primary_key[0]
+        ms = _load(c, bid)
+        _resolve_and_save(c, bid, ms)
+        for key, num in bk.number(ms).items():
+            c.execute(update(matches).where(matches.c.id == ids[key]).values(num=num))
+        return bid, None
+
+def get_bracket(division_id):
+    """The division's bracket, or None: {id, format, size, created_at, matches, teams, champion}.
+    `teams` maps registration id to the team's display name (names only, never contacts)."""
+    with engine().begin() as c:
+        b = c.execute(select(brackets).where(brackets.c.division_id == division_id)).mappings().first()
+        if not b:
+            return None
+        b = dict(b)
+        ms = _load(c, b["id"])
+        champion = bk.resolve(ms)
+        ids = {t for m in ms for t in (m["team1"], m["team2"]) if t}
+        ids |= {t for m in ms for t in [m["winner"]] if t}
+        rows = c.execute(select(registrations.c.id, registrations.c.p1_name, registrations.c.p2_name)
+                         .where(registrations.c.id.in_(ids))).mappings() if ids else []
+        teams = {r["id"]: team_name(r) for r in rows}
+        num_of = {m["key"]: m["num"] for m in ms}
+        for m in ms:
+            for i in (1, 2):
+                src = m[f"src{i}"]
+                m[f"from{i}"] = (src[1], num_of.get(src[0])) if src else None
+        b.update(matches=ms, teams=teams, champion=champion)
+        return b
+
+def delete_bracket(division_id):
+    with engine().begin() as c:
+        b = c.execute(select(brackets.c.id).where(brackets.c.division_id == division_id)).first()
+        if b:
+            c.execute(delete(matches).where(matches.c.bracket_id == b[0]))
+            c.execute(delete(brackets).where(brackets.c.id == b[0]))
+
+def _match_in(c, division_id, match_id):
+    """(bracket id, resolved matches, the match) if the match belongs to the division's bracket."""
+    b = c.execute(select(brackets.c.id).where(brackets.c.division_id == division_id)).first()
+    if not b:
+        return None, None, None
+    ms = _load(c, b[0])
+    bk.resolve(ms)
+    m = next((x for x in ms if x["id"] == match_id), None)
+    return b[0], ms, m
+
+def _later_result(ms, m):
+    """True if a match fed by `m` already has a recorded result."""
+    return any(x["state"] == bk.DONE and any(s and s[0] == m["key"] for s in (x["src1"], x["src2"]))
+               for x in ms)
+
+def record_result(division_id, match_id, winner_slot, score=None):
+    """Record who won (slot 1 or 2) and an optional score. winner_slot None keeps the
+    recorded winner and only changes the score. Returns an error string or None."""
+    score = (score or "").strip()[:60] or None
+    with engine().begin() as c:
+        bid, ms, m = _match_in(c, division_id, match_id)
+        if not m:
+            return "Match not found."
+        if m["state"] not in (bk.READY, bk.DONE):
+            return "This match can't take a result yet."
+        if winner_slot is None and m["state"] == bk.DONE:  # only the score changes
+            winner_slot = 1 if m["winner"] == m["team1"] else 2
+        if winner_slot not in (1, 2):
+            return "Tap the team that won."
+        winner = m[f"team{winner_slot}"]
+        if m["state"] == bk.DONE and winner != m["winner"] and _later_result(ms, m):
+            return "A later match already has a result. Clear that one first."
+        m["winner"], m["score"] = winner, score
+        _resolve_and_save(c, bid, ms)
+    return None
+
+def clear_result(division_id, match_id):
+    """Undo a result. Refused while a later match fed by this one has a result."""
+    with engine().begin() as c:
+        bid, ms, m = _match_in(c, division_id, match_id)
+        if not m:
+            return "Match not found."
+        if m["state"] != bk.DONE:
+            return "This match has no result to clear."
+        if _later_result(ms, m):
+            return "A later match already has a result. Clear that one first."
+        m["winner"] = m["score"] = None
+        _resolve_and_save(c, bid, ms)
+    return None

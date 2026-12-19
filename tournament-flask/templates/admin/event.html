@@ -76,6 +76,7 @@
       <div class="col-span-2 flex items-center justify-between gap-2 sm:col-span-1 sm:flex-col sm:items-stretch">
         <span class="text-xs text-slate-500">{{ d.taken }} taken · {{ d.left }} left</span>
         <button class="{{ btn_cls('secondary') }}">Save</button>
+        <a href="{{ url_for('admin_bracket', div_id=d.id) }}" class="{{ btn_cls('secondary') }}">{{ 'Bracket' if d.id in bracket_formats else 'Draw bracket' }}</a>
       </div>
     </form>
     {% else %}
