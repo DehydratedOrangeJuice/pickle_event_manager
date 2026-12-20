@@ -157,7 +157,8 @@ def _register_helpers(app):
     def _globals():
         return {"csrf_token": sec.csrf_token, "is_admin": _is_admin(),
                 "payment_labels": PAYMENT_LABELS, "bracket_labels": bk.FORMATS,
-                "max_games": bk.MAX_GAMES, "tiebreakers": bk.TIEBREAKERS}
+                "max_games": bk.MAX_GAMES, "tiebreakers": bk.TIEBREAKERS,
+                "tab_label": bk.tab_label}
 
     @app.template_filter("manila")
     def _manila(dt, fmt="%b %d, %Y %I:%M %p"):

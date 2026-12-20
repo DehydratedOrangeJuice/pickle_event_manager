@@ -66,6 +66,89 @@ document.addEventListener('click', function (e) {
   }
 });
 
+// Brackets: "By round" / "Full bracket" switch, round tabs and the swipe hints
+// (templates/_bracket.html). The layout itself is CSS on html[data-bv], set in <head>.
+var bracketView = (function () {
+  var html = document.documentElement;
+  var phone = window.matchMedia('(max-width: 767px)');
+  function stored() { try { return localStorage.getItem('bracketView'); } catch (e) { return null; } }
+  function mode() { return html.getAttribute('data-bv'); }
+
+  function update(car) {
+    var track = car.querySelector('[data-track]'), rounds = car.querySelectorAll('[data-round]');
+    if (!rounds.length) return;
+    var step = rounds.length > 1 ? rounds[1].offsetLeft - rounds[0].offsetLeft : 1;
+    var i = Math.round(track.scrollLeft / step);
+    if (track.scrollLeft + track.clientWidth >= track.scrollWidth - 4) i = rounds.length - 1;
+    i = Math.max(0, Math.min(rounds.length - 1, i));
+    var tabs = car.querySelectorAll('[data-tab]');
+    tabs.forEach(function (t, k) { t.setAttribute('aria-selected', k === i ? 'true' : 'false'); });
+    car.querySelectorAll('[data-dot]').forEach(function (d, k) { d.classList.toggle('on', k === i); });
+    var hint = car.querySelector('[data-hint]');
+    if (hint) {
+      var next = tabs[i + 1] ? tabs[i + 1].firstChild.textContent.trim() : '';
+      hint.textContent = 'Round ' + (i + 1) + ' of ' + rounds.length + (next ? ' · swipe for ' + next + ' →' : '');
+    }
+    var end = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
+    // By round: the strip is as tall as the round on screen, not the longest round.
+    track.style.height = mode() === 'rounds' ? rounds[i].offsetHeight + 12 + 'px' : '';
+    var r = car.querySelector('[data-fade="r"]'), l = car.querySelector('[data-fade="l"]');
+    if (r) r.style.opacity = end ? 0 : 1;
+    if (l) l.style.opacity = track.scrollLeft > 4 ? 1 : 0;
+  }
+
+  function go(car, k, smooth) {
+    var track = car.querySelector('[data-track]'), round = car.querySelectorAll('[data-round]')[k];
+    if (!round) return;
+    track.scrollTo({ left: round.offsetLeft - round.parentNode.offsetLeft, behavior: smooth ? 'smooth' : 'auto' });
+    update(car);
+  }
+
+  // Put every bracket on the page in the right state for the current layout.
+  function arrange() {
+    var rounds = mode() === 'rounds';
+    document.querySelectorAll('[data-car]').forEach(function (car) {
+      go(car, rounds ? +car.getAttribute('data-start') || 0 : 0, false);
+    });
+    // Round robin: finished rounds fold away when stacked; side by side they all show.
+    document.querySelectorAll('[data-rr-round]').forEach(function (d) {
+      d.open = !rounds || !d.getAttribute('data-done');
+    });
+  }
+
+  function init() {
+    document.querySelectorAll('[data-car]').forEach(function (car) {
+      if (car.bvReady) return;
+      car.bvReady = true;
+      var track = car.querySelector('[data-track]');
+      track.addEventListener('scroll', function () { update(car); }, { passive: true });
+    });
+    arrange();
+  }
+
+  function set(v) {
+    if (v === mode()) return;
+    html.setAttribute('data-bv', v);
+    try { localStorage.setItem('bracketView', v); } catch (e) {}
+    arrange();
+  }
+
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-bv-set]');
+    if (b) { set(b.getAttribute('data-bv-set')); return; }
+    var t = e.target.closest('[data-tab]');
+    if (t) go(t.closest('[data-car]'), +t.getAttribute('data-tab'), true);
+  });
+  // Turning a tablet or resizing the window follows the screen until a choice is made.
+  if (phone.addEventListener) phone.addEventListener('change', function () {
+    var s = stored();
+    if (s !== 'rounds' && s !== 'full') { html.setAttribute('data-bv', phone.matches ? 'rounds' : 'full'); arrange(); }
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+  return { init: init };
+})();
+
 // In-place updates for pages marked data-swap-root: tab links (a[data-swap]) and
 // forms load the next page in the background and swap only the page content,
 // so the page doesn't flash or jump back to the top.
@@ -84,6 +167,7 @@ document.addEventListener('click', function (e) {
     var apply = function () {
       cur.replaceWith(next);
       document.title = doc.title;
+      bracketView.init();
       window.scrollTo(0, y);
     };
     if (push) history.pushState({ swap: true }, '', url);
