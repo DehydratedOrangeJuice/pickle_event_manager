@@ -279,7 +279,8 @@ def test_parse_score_accepts(text, games):
 
 
 @pytest.mark.parametrize("bad", ["11-11", "abc", "11-7 then 3", "100-2", "-1-11", "11-7,11-8,11-9,11-1",
-                                 [("x", 1)], [(None, 2)], [(11, 7)] * 4, "11-7; drop table"])
+                                 [("x", 1)], [(None, 2)], [(11, 7)] * 4, "11-7; drop table",
+                                 "١١-٧", [(11,)], [(True, 0)], [(11.5, 3)], [5]])
 def test_parse_score_refuses(bad):
     games, err = bk.parse_score(bad)
     assert games is None and err
@@ -289,6 +290,8 @@ def test_score_decides_the_winner(db, teams):
     ev, div, ids = teams(2)
     db.create_bracket(div, "single_elim", ids)
     m = db.get_bracket(div)["matches"][0]
+    assert "too long" in db.record_result(div, m["id"], None, "11-7, " * 20)
+    assert db.record_result(div, m["id"], None, 117)
     assert "level" in db.record_result(div, m["id"], None, [(11, 7), (7, 11)])
     assert "Tap the team" in db.record_result(div, m["id"], None)
     assert db.record_result(div, m["id"], None, [(7, 11), (11, 9), (5, 11)]) is None

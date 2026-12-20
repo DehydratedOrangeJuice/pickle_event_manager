@@ -72,7 +72,7 @@ brackets = Table("brackets", meta,
     Column("seeds", Text))                            # team ids in seed order, "12,7,30" (added 2026-12-20)
 matches = Table("matches", meta,
     Column("id", Integer, primary_key=True),
-    Column("bracket_id", ForeignKey("brackets.id"), nullable=False, index=True),
+    Column("bracket_id", ForeignKey("brackets.id"), nullable=False),  # indexed by ux_matches_slot
     Column("side", String(1), nullable=False),        # W winners/main, L losers, F grand final
     Column("round", Integer, nullable=False), Column("pos", Integer, nullable=False),
     Column("num", Integer),                           # match number shown to players; None for byes
@@ -81,7 +81,8 @@ matches = Table("matches", meta,
     Column("team1_id", Integer), Column("team2_id", Integer),    # registrations.id; worked out
     Column("winner_id", Integer),                     # recorded result (or the team through a bye)
     Column("score", String(60)),                      # points per game, team1 first: "11-7, 9-11, 11-5"
-    Column("state", String(10)))                      # brackets.WAITING / READY / DONE / BYE / SKIPPED
+    Column("state", String(10)),                      # brackets.WAITING / READY / DONE / BYE / SKIPPED
+    Index("ux_matches_slot", "bracket_id", "side", "round", "pos", unique=True))  # one match per slot
 assets = Table("assets", meta,
     Column("name", String(50), primary_key=True), Column("data", LargeBinary))
 
@@ -515,7 +516,7 @@ def create_bracket(division_id, fmt, team_ids=None, shuffle=False):
 def get_bracket(division_id):
     """The division's bracket, or None: {id, format, size, created_at, matches, teams, champion}.
     `teams` maps registration id to the team's display name (names only, never contacts)."""
-    with engine().begin() as c:
+    with engine().connect() as c:  # read only
         b = c.execute(select(brackets).where(brackets.c.division_id == division_id)).mappings().first()
         if not b:
             return None
@@ -603,7 +604,11 @@ def record_result(division_id, match_id, winner_slot, score=None):
     with the score is refused. winner_slot None and no score on a played match keeps the
     winner and removes the score. Returns an error string or None."""
     if isinstance(score, str):
-        score = validate.text(score, 60)
+        score = validate.text(score, 200)
+        if len(score) > 60:
+            return "That score is too long. Write points per game, e.g. 11-7, 9-11, 11-5."
+    elif score is not None and not isinstance(score, (list, tuple)):
+        return "Write the score as points per game."
     games, err = bk.parse_score(score)
     if err:
         return err

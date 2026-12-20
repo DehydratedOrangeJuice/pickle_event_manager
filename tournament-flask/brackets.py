@@ -217,7 +217,16 @@ def resolve(matches, seeds=None):
 
 # ---- scores ----
 
-_GAME = re.compile(r"(\d{1,3})\s*(?:-|–|—|:|to)\s*(\d{1,3})")
+_GAME = re.compile(r"(\d{1,3})\s*(?:-|–|—|:|to)\s*(\d{1,3})", re.ASCII)
+
+
+def _whole(x):
+    """An int from an int or a string of ASCII digits; anything else raises ValueError."""
+    if isinstance(x, int) and not isinstance(x, bool):
+        return x
+    if isinstance(x, str) and x.strip().isascii() and x.strip().isdigit():
+        return int(x)
+    raise ValueError(x)
 
 
 def parse_score(score):
@@ -228,15 +237,17 @@ def parse_score(score):
         return [], None
     if isinstance(score, str):
         rest = _GAME.sub("", score)
-        if re.sub(r"[\s,;/]", "", rest):
+        if re.sub(r"[\s,;/]", "", rest, flags=re.ASCII):
             return None, "Write the score as points per game, e.g. 11-7, 9-11, 11-5."
         pairs = _GAME.findall(score)
     else:
         pairs = list(score)
+    if len(pairs) > MAX_GAMES:
+        return None, f"A match has at most {MAX_GAMES} games."
     games = []
-    for a, b in pairs:
+    for pair in pairs:
         try:
-            a, b = int(a), int(b)
+            a, b = (_whole(x) for x in pair)
         except (TypeError, ValueError):
             return None, "Scores must be whole numbers."
         if not (0 <= a <= MAX_POINTS and 0 <= b <= MAX_POINTS):
@@ -244,8 +255,6 @@ def parse_score(score):
         if a == b:
             return None, "A game can't end level. Check the score."
         games.append((a, b))
-    if len(games) > MAX_GAMES:
-        return None, f"A match has at most {MAX_GAMES} games."
     return games, None
 
 
