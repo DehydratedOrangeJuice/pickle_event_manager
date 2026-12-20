@@ -7,7 +7,7 @@
 <h2 class="mt-5 text-2xl font-extrabold tracking-tight">Sign up a team</h2>
 <p class="mt-1 text-sm text-slate-600">
   {{ lgr.roster_min }} to {{ lgr.roster_max }} players, at least {{ lgr.min_men }} men and {{ lgr.min_women }} women.
-  {% if lgr.fee %}Fee {{ lgr.fee | peso }} per team{% if lgr.fee_note %} ({{ lgr.fee_note }}){% endif %}, paid to the organizer.{% endif %}
+  {% if lgr.fee %}Fee {{ lgr.fee | peso }} per team{% if lgr.fee_note %} ({{ lgr.fee_note | trim | trim('.') }}){% endif %}, paid to the organizer.{% endif %}
   The organizers approve each team; you'll get a reference code to check your status.
 </p>
 {% if not lgr.is_open %}
