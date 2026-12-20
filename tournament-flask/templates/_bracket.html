@@ -11,21 +11,36 @@
   {%- else -%}To be decided{%- endif -%}
 {%- endmacro %}
 
+{# Points per game for one side, e.g. 11 9 11; the side that won a game is bold. #}
+{% macro game_cells(m, i) -%}
+  {%- for g in m.games -%}
+    {%- set mine, theirs = (g[0], g[1]) if i == 1 else (g[1], g[0]) -%}
+    <span class="w-6 text-center tabular-nums {{ 'font-bold' if mine > theirs else 'opacity-70' }}">{{ mine }}</span>
+  {%- endfor -%}
+{%- endmacro %}
+
 {% macro team_row(b, m, i, admin) -%}
   {%- set t = m['team' ~ i] -%}
   {%- set won = m.state == 'done' and m.winner == t -%}
   {%- set lost = m.state == 'done' and m.winner != t -%}
-  {%- set cls = 'flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm ' ~
-      ('bg-court-700 font-bold text-paper' if won else ('text-slate-400' if lost else ('text-ink' if t else 'italic text-slate-400'))) -%}
+  {%- set tone = 'bg-court-700 font-bold text-paper' if won else ('text-slate-400' if lost else ('text-ink' if t else 'italic text-slate-400')) -%}
   {%- if admin and m.state in ('ready', 'done') -%}
-    <button name="winner" value="{{ i }}" class="{{ cls }} {{ '' if won else 'hover:bg-court-50' }}" title="Mark as winner">
-      <span class="truncate {{ 'line-through decoration-slate-300' if lost }}">{{ slot_label(b, m, i) }}</span>
-      <span class="shrink-0 text-xs {{ 'text-ball' if won else 'text-court-700' }}">{{ '✓ Won' if won else 'Won?' }}</span>
-    </button>
+    <div class="flex items-stretch {{ tone }}">
+      <button name="winner" value="{{ i }}" class="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-left text-sm {{ '' if won else 'hover:bg-court-50' }}" title="Mark as winner">
+        <span class="truncate {{ 'line-through decoration-slate-300' if lost }}">{{ slot_label(b, m, i) }}</span>
+        <span class="shrink-0 text-xs {{ 'text-ball' if won else 'text-court-700' }}">{{ '✓ Won' if won else 'Won?' }}</span>
+      </button>
+      <span class="flex shrink-0 items-center gap-1 pr-1.5">
+        {%- for g in range(1, max_games + 1) -%}
+          {%- set game = m.games[g - 1] if m.games|length >= g else none -%}
+          <input name="g{{ g }}_{{ i }}" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="{{ game[i - 1] if game is not none else '' }}" aria-label="Game {{ g }} points for {{ slot_label(b, m, i) }}" class="h-7 w-8 rounded border border-slate-300 bg-surface px-0 text-center text-xs text-ink">
+        {%- endfor -%}
+      </span>
+    </div>
   {%- else -%}
-    <div class="{{ cls }}">
+    <div class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm {{ tone }}">
       <span class="truncate {{ 'line-through decoration-slate-300' if lost }}">{{ slot_label(b, m, i) }}</span>
-      {%- if won %}<span class="shrink-0 text-xs text-ball">✓</span>{% endif -%}
+      <span class="flex shrink-0 items-center text-xs">{{ game_cells(m, i) }}{% if won %}<span class="ml-1 text-ball">✓</span>{% endif %}</span>
     </div>
   {%- endif -%}
 {%- endmacro %}
@@ -38,24 +53,25 @@
       <span class="font-medium text-slate-700">{{ b.teams.get(m.winner, '') }}</span> · bye, goes through
     </div>
   {%- else -%}
-  <div id="m{{ m.id }}" class="overflow-hidden rounded-lg bg-surface shadow-sm ring-1 {{ 'ring-court-600' if m.state == 'ready' else 'ring-slate-200' }} {{ 'opacity-60' if m.state == 'skipped' }}">
+  <div id="m{{ m.id }}" class="relative overflow-hidden rounded-lg bg-surface shadow-sm ring-1 {{ 'ring-court-600' if m.state == 'ready' else 'ring-slate-200' }} {{ 'opacity-60' if m.state == 'skipped' }}">
     <div class="flex items-center justify-between bg-slate-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
       <span>{{ 'Match %d' % m.num if m.num else 'Bye' }}</span>
-      <span>{% if m.state == 'ready' %}<span class="text-court-700">Up next</span>{% elif m.state == 'skipped' %}Not needed{% elif m.state == 'done' and m.score %}{{ m.score }}{% elif m.state == 'done' %}Final{% endif %}</span>
+      <span>{% if m.state == 'ready' %}<span class="text-court-700">Up next</span>{% elif m.state == 'skipped' %}Not needed{% elif m.state == 'done' and m.score and not m.games %}{{ m.score }}{% elif m.state == 'done' %}Final{% endif %}</span>
     </div>
     {%- if m.state == 'skipped' -%}
       <p class="px-3 py-2 text-xs text-slate-500">The winners-bracket team won the grand final.</p>
     {%- elif admin and m.state in ('ready', 'done') -%}
     <form method="post" action="{{ url_for('admin_match', div_id=b.division_id, match_id=m.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      {# Score row comes first in the page so Enter in the score box presses Save, not a team. #}
-      <div class="flex flex-col">
-        <div class="order-last flex items-center gap-1 border-t border-slate-200 p-1.5">
-          <input name="score" maxlength="60" value="{{ m.score or '' }}" placeholder="Score, e.g. 11-7, 11-9" aria-label="Score for match {{ m.num }}" class="min-w-0 flex-1 rounded border border-slate-300 bg-surface px-2 py-1 text-xs">
-          <button name="action" value="score" class="rounded px-2 py-1 text-xs font-semibold text-court-700 hover:bg-court-50">Save</button>
+      {# First submit button in the form, so Enter in a score box saves the score instead of pressing a team. #}
+      <button name="action" value="score" class="sr-only" tabindex="-1" aria-hidden="true">Save score</button>
+      <div class="divide-y divide-slate-200">{{ team_row(b, m, 1, admin) }}{{ team_row(b, m, 2, admin) }}</div>
+      <div class="flex items-center justify-between gap-1 border-t border-slate-200 px-2 py-1 text-[11px] text-slate-500">
+        <span>Points per game{% if m.score and not m.games %} · old score: {{ m.score }}{% endif %}</span>
+        <span class="flex gap-1">
+          <button name="action" value="score" class="rounded px-2 py-1 text-xs font-semibold text-court-700 hover:bg-court-50">Save score</button>
           {% if m.state == 'done' %}<button name="action" value="clear" class="rounded px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Clear</button>{% endif %}
-        </div>
-        <div class="divide-y divide-slate-200">{{ team_row(b, m, 1, admin) }}{{ team_row(b, m, 2, admin) }}</div>
+        </span>
       </div>
     </form>
     {%- else -%}
@@ -63,6 +79,38 @@
     {%- endif -%}
   </div>
   {%- endif -%}
+{%- endmacro %}
+
+{# Round robin table. Shows names and results only. #}
+{% macro standings(b) -%}
+<section class="mt-4 overflow-hidden rounded-2xl bg-surface shadow-sm ring-1 ring-slate-200">
+  <div class="flex items-center justify-between px-4 pt-3">
+    <h2 class="text-lg font-bold">Standings</h2>
+    <span class="text-xs text-slate-500">{{ b.played }} of {{ b.played + b.to_play }} matches played</span>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="mt-2 w-full text-sm">
+      <thead class="text-left text-[11px] uppercase tracking-wide text-slate-500">
+        <tr><th class="px-4 py-2">#</th><th class="py-2">Team</th><th class="hidden px-2 py-2 text-center sm:table-cell" title="Played">P</th><th class="px-2 py-2 text-center" title="Won">W</th><th class="px-2 py-2 text-center" title="Lost">L</th><th class="px-2 py-2 text-center" title="Points scored">Pts</th><th class="hidden px-2 py-2 text-center sm:table-cell" title="Points allowed">Opp</th><th class="px-4 py-2 text-center" title="Point difference">+/−</th></tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for r in b.standings %}
+        <tr class="{{ 'bg-court-50 font-semibold' if b.champion == r.team }}">
+          <td class="px-4 py-2 tabular-nums">{{ r.rank }}{% if r.level %}<span class="text-slate-400" title="Level on every tiebreaker; placed by seed">*</span>{% endif %}</td>
+          <td class="py-2">{{ b.teams.get(r.team, 'Team removed') }}{% if b.champion == r.team %} 🏆{% endif %}</td>
+          <td class="hidden px-2 py-2 text-center tabular-nums sm:table-cell">{{ r.played }}</td>
+          <td class="px-2 py-2 text-center tabular-nums font-semibold">{{ r.won }}</td>
+          <td class="px-2 py-2 text-center tabular-nums">{{ r.lost }}</td>
+          <td class="px-2 py-2 text-center tabular-nums">{{ r.points_for }}</td>
+          <td class="hidden px-2 py-2 text-center tabular-nums sm:table-cell">{{ r.points_against }}</td>
+          <td class="px-4 py-2 text-center tabular-nums">{{ '%+d' % r.diff if r.diff else 0 }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="px-4 py-3 text-xs text-slate-500">Ties are broken by {{ tiebreakers[1:]|join(', ')|lower }}, in that order.{% if b.standings|selectattr('level')|list %} * Level on everything else, placed by seed.{% endif %}</p>
+</section>
 {%- endmacro %}
 
 {% macro bracket(b, sections, admin=False) -%}
@@ -75,15 +123,17 @@
     </div>
   </div>
 {% endif %}
+{% if b.standings %}{{ standings(b) }}{% endif %}
 {% for title, rounds in sections %}
   {% if title %}<h2 class="mt-6 text-lg font-bold">{{ title }}</h2>{% endif %}
   <div class="-mx-4 mt-3 overflow-x-auto px-4 pb-3">
     <div class="flex min-w-max items-stretch gap-4">
-      {% for name, ms in rounds %}
-      <div class="flex w-60 flex-col">
+      {% for name, ms, resting in rounds %}
+      <div class="flex {{ 'w-[22rem]' if admin else 'w-64' }} shrink-0 flex-col">
         <div class="mb-2 text-xs font-bold uppercase tracking-wide text-court-700">{{ name }}</div>
-        <div class="flex flex-1 flex-col justify-around gap-3">
+        <div class="flex flex-1 flex-col {{ 'justify-start' if b.standings is not none else 'justify-around' }} gap-3">
           {% for m in ms %}{{ match_card(b, m, admin) }}{% endfor %}
+          {% for t in resting %}<p class="text-xs text-slate-500">{{ b.teams.get(t, 'Team removed') }} sits out this round.</p>{% endfor %}
         </div>
       </div>
       {% endfor %}

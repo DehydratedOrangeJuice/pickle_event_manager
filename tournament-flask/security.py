@@ -88,6 +88,15 @@ def password_ok(given, expected):
     return hmac.compare_digest(digest(given), digest(expected))
 
 
+def admin_stamp(password, secret_key):
+    """What a logged-in session carries instead of a plain True: tied to the current admin
+    password, so changing ADMIN_PASSWORD logs every open admin session out."""
+    if not password:
+        return None
+    return hmac.new(str(secret_key).encode(), b"admin:" + password.encode("utf-8", "surrogatepass"),
+                    hashlib.sha256).hexdigest()[:32]
+
+
 # ---- uploads ----
 MAX_QR_BYTES = 2 * 1024 * 1024
 _IMAGE_TYPES = [

@@ -215,3 +215,17 @@ def test_extend_hold_bounds(db, event):
     for bad in (0, -5, 721, 10**9, "24", None):
         assert db.extend_hold(r["id"], bad)
     assert db.extend_hold(r["id"], 48) is None
+
+
+def test_changing_the_admin_password_logs_sessions_out(app, client):
+    from test_app import login
+    login(client)
+    assert client.get("/admin").status_code == 200
+    app.config["ADMIN_PASSWORD"] = "a-new-password-123"
+    assert client.get("/admin").status_code == 302
+
+
+def test_old_style_admin_session_is_not_enough(client):
+    with client.session_transaction() as s:
+        s["admin"] = True
+    assert client.get("/admin").status_code == 302

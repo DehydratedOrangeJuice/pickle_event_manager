@@ -362,12 +362,17 @@ def test_match_result_refuses_bad_winner_and_cleans_score(client, db, bracket_di
     post(client, f"/admin/d/{bracket_div}/bracket", {"format": "single_elim"})
     m = next(m for m in db.get_bracket(bracket_div)["matches"] if m["state"] == "ready")
     for winner in ("3", "0", "-1", "abc", HUGE, ""):
-        post(client, f"/admin/d/{bracket_div}/m/{m['id']}", {"winner": winner, "score": "11-7"})
+        post(client, f"/admin/d/{bracket_div}/m/{m['id']}", {"winner": winner, "g1_1": "11", "g1_2": "7"})
     m2 = next(x for x in db.get_bracket(bracket_div)["matches"] if x["id"] == m["id"])
     assert m2["winner"] is None
-    post(client, f"/admin/d/{bracket_div}/m/{m['id']}", {"winner": "1", "score": "11-7,\x00 11-9" + "x" * 100})
+    for junk in ("１１", "+1", "1.0", "<b>", "1e3", "9" * 50, " "):
+        post(client, f"/admin/d/{bracket_div}/m/{m['id']}", {"action": "score", "g1_1": junk, "g1_2": "7"})
     m2 = next(x for x in db.get_bracket(bracket_div)["matches"] if x["id"] == m["id"])
-    assert m2["winner"] == m2["team1"] and m2["score"].startswith("11-7, 11-9") and len(m2["score"]) <= 60
+    assert m2["winner"] is None
+    post(client, f"/admin/d/{bracket_div}/m/{m['id']}", {"winner": "1", "g1_1": " 11", "g1_2": "7 ",
+                                                         "g2_1": "11", "g2_2": "9", "score": "x" * 100})
+    m2 = next(x for x in db.get_bracket(bracket_div)["matches"] if x["id"] == m["id"])
+    assert m2["winner"] == m2["team1"] and m2["score"] == "11-7, 11-9"
 
 
 def test_bracket_match_from_another_division_is_refused(client, db, event, bracket_div):

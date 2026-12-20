@@ -13,7 +13,9 @@ FIRST = ["Ana", "Ben", "Carla", "Dan", "Eli", "Fred", "Gia", "Hugo", "Ivy", "Jon
          "Yna", "Zed", "Andre", "Bea", "Cris", "Dina", "Enzo", "Faye"]
 LAST = ["Reyes", "Cruz", "Santos", "Lim", "Tan", "Go", "Mendoza", "Sy", "Uy", "Ong", "Chua", "Yu",
         "Dy", "Co", "Ko", "Ang", "Villanueva", "Garcia", "Torres", "Ramos", "Aquino", "Lacson"]
-SCORES = ["11-7, 11-8", "11-9, 9-11, 11-6", "11-4, 11-5", "12-10, 11-9", "11-6, 8-11, 11-9", "11-3, 11-7"]
+# Winner's points first; _play flips them when team 2 wins.
+SCORES = [[(11, 7), (11, 8)], [(11, 9), (9, 11), (11, 6)], [(11, 4), (11, 5)], [(12, 10), (11, 9)],
+          [(11, 6), (8, 11), (11, 9)], [(11, 3), (11, 7)], [(11, 9)], [(15, 13)]]
 
 
 class _Names:
@@ -48,7 +50,9 @@ def _play(div, rnd, upto=None):
         if not ready:
             break
         m = ready[0]
-        db.record_result(div, m["id"], rnd.choice((1, 1, 2)), rnd.choice(SCORES))
+        winner = rnd.choice((1, 1, 2))
+        games = [(a, b) if winner == 1 else (b, a) for a, b in rnd.choice(SCORES)]
+        assert db.record_result(div, m["id"], winner, games) is None
         played += 1
 
 
@@ -82,6 +86,9 @@ def seed():
     db.create_bracket(d, "single_elim"); _play(d, rnd)
     d = division(ev, "Beginner Doubles", "doubles", 12, 600)             # ready to draw
     _teams(ev, d, "doubles", 4, 1, names, counter)
+    d = division(ev, "Mixed Doubles 4.0", "doubles", 6, 800)             # ongoing round robin, 5 teams
+    _teams(ev, d, "doubles", 5, 0, names, counter)
+    db.create_bracket(d, "round_robin"); _play(d, rnd, upto=6)
 
     # 2) Another organizer, social-heavy contacts.
     ev = event("Negros Paddle Cup", "Feb 13, 2027", "Capitol Lagoon Courts, Bacolod",
@@ -107,6 +114,9 @@ def seed():
     d = division(ev, "Club Doubles", "doubles", 6, 250)                  # ongoing single elim
     _teams(ev, d, "doubles", 4, 0, names, counter, note="Paid cash")
     db.create_bracket(d, "single_elim"); _play(d, rnd, upto=1)
+    d = division(ev, "Ladder Singles", "singles", 4, 150)                # finished double round robin
+    _teams(ev, d, "singles", 4, 0, names, counter, note="Paid cash")
+    db.create_bracket(d, "double_round_robin"); _play(d, rnd)
 
     # 4) A past event: registration closed, everything finished.
     ev = event("New Year Rally", "Jan 3, 2027", "SM City Bacolod Event Center",

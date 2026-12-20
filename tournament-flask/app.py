@@ -4,6 +4,7 @@ Run locally:  flask --app app run --debug
 Production:   gunicorn "app:create_app()"
 """
 import csv
+import hmac
 import io
 import secrets
 import time
@@ -11,7 +12,7 @@ from datetime import timedelta, timezone
 from functools import wraps
 
 import click
-from flask import (Flask, Response, abort, flash, redirect, render_template, request,
+from flask import (Flask, Response, abort, current_app, flash, redirect, render_template, request,
                    session, url_for)
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.routing import IntegerConverter
@@ -154,8 +155,9 @@ def _register_helpers(app):
 
     @app.context_processor
     def _globals():
-        return {"csrf_token": sec.csrf_token, "is_admin": session.get("admin") is True,
-                "payment_labels": PAYMENT_LABELS, "bracket_labels": bk.FORMATS}
+        return {"csrf_token": sec.csrf_token, "is_admin": _is_admin(),
+                "payment_labels": PAYMENT_LABELS, "bracket_labels": bk.FORMATS,
+                "max_games": bk.MAX_GAMES, "tiebreakers": bk.TIEBREAKERS}
 
     @app.template_filter("manila")
     def _manila(dt, fmt="%b %d, %Y %I:%M %p"):
@@ -200,10 +202,16 @@ def _register_helpers(app):
                                message="Something went wrong on our side. Please try again."), 500
 
 
+def _is_admin():
+    stamp = sec.admin_stamp(current_app.config["ADMIN_PASSWORD"], current_app.config["SECRET_KEY"])
+    got = session.get("admin")
+    return bool(stamp) and isinstance(got, str) and hmac.compare_digest(got, stamp)
+
+
 def admin_required(view):
     @wraps(view)
     def wrapped(*a, **kw):
-        if session.get("admin") is not True:
+        if not _is_admin():
             return redirect(url_for("admin_login", next=request.path))
         return view(*a, **kw)
     return wrapped
@@ -332,7 +340,7 @@ def _register_admin_routes(app):
             if sec.password_ok(request.form.get("password", ""), app.config["ADMIN_PASSWORD"]):
                 login_limiter.reset(ip)
                 session.clear()
-                session["admin"] = True
+                session["admin"] = sec.admin_stamp(app.config["ADMIN_PASSWORD"], app.config["SECRET_KEY"])
                 session.permanent = True
                 nxt = request.args.get("next", "")
                 if not _safe_admin_path(nxt):
@@ -485,6 +493,9 @@ def _register_admin_routes(app):
             err = db.extend_hold(reg_id, _int(f.get("hours"), 24, 1, db.MAX_HOLD_HOURS))
         elif action in ("confirmed", "rejected", "cancelled", "pending"):
             err = db.set_status(reg_id, action, note)
+            if not err and action != "confirmed" and db.in_bracket(reg_id):
+                flash("This team is still in its division's bracket. Results stay as they are; "
+                      "delete and redraw the bracket if it shouldn't play.", "error")
         else:
             err = "Unknown action."
         flash(err or "Saved.", "error" if err else "ok")
@@ -535,7 +546,9 @@ def _register_admin_routes(app):
             err = db.clear_result(div_id, match_id)
         else:
             winner = None if f.get("action") == "score" else _int(f.get("winner"), 0)
-            err = db.record_result(div_id, match_id, winner, _clean(f.get("score"), 60))
+            games, err = forms.match_score(f)
+            if not err:
+                err = db.record_result(div_id, match_id, winner, games)
         flash(err or "Result saved.", "error" if err else "ok")
         return redirect(url_for("admin_bracket", div_id=div_id) + f"#m{match_id}")
 

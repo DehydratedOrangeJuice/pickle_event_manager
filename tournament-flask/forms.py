@@ -1,6 +1,7 @@
 """Reading and checking what the forms send. Each checker returns (values, None) or (None, message)."""
 from flask import flash, request
 
+import brackets as bk
 import contacts
 import db
 import security as sec
@@ -72,3 +73,23 @@ def read_image_upload():
         flash("Upload a PNG, JPEG, GIF or WebP image.", "error")
         return None
     return data
+
+
+def match_score(f):
+    """The game scores from a match card: fields g<game>_1 and g<game>_2 (team1, team2 points).
+    Blank games are skipped. Returns (games as [(p1, p2)], None) or (None, error message).
+    Range and level-game checks happen in brackets.parse_score (via db.record_result)."""
+    games = []
+    for g in range(1, bk.MAX_GAMES + 1):
+        a, b = (clean(f.get(f"g{g}_{i}"), 12) for i in (1, 2))
+        if not a and not b:
+            continue
+        if not a or not b:
+            return None, f"Fill in both scores for game {g}, or leave both empty."
+        if not (a.isascii() and a.isdigit() and b.isascii() and b.isdigit()):
+            return None, f"Game {g}: scores are whole numbers from 0 to {bk.MAX_POINTS}."
+        pa, pb = to_int(a, None, 0, bk.MAX_POINTS), to_int(b, None, 0, bk.MAX_POINTS)
+        if pa is None or pb is None:
+            return None, f"Game {g}: scores are whole numbers from 0 to {bk.MAX_POINTS}."
+        games.append((pa, pb))
+    return games, None
