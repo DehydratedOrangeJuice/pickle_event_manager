@@ -7,6 +7,6 @@
 <a href="{{ url_for('event_page', event_id=ev.id) }}" class="{{ back_cls() }}"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>{{ ev.name }}</span></a>
 <h1 class="mt-2 text-2xl font-extrabold tracking-tight">{{ dv.name }}</h1>
 <p class="mt-1 text-slate-600">{{ bracket_labels.get(b.format, '') }} · {{ ev.event_date or 'Date to follow' }}{% if ev.venue %} · {{ ev.venue }}{% endif %}</p>
-{% if not b.champion %}<p class="mt-2 text-sm text-slate-600">Matches marked <strong class="text-court-700">Up next</strong> are ready to play. Swipe sideways to see later rounds.</p>{% endif %}
+{% if not b.champion %}<p class="mt-2 text-sm text-slate-600">Matches marked <strong class="text-court-700">Up next</strong> are ready to play.<span data-bv-only="full"> Scroll sideways to see later rounds.</span></p>{% endif %}
 {{ bracket(b, sections, False) }}
 {% endblock %}

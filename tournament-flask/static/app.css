@@ -51,3 +51,41 @@ details > summary::-webkit-details-marker { display: none; }
 /* Fold-away panels on the admin event page: shown by a #link (CSS :target works
    without JavaScript; app.js adds .open instead so the page doesn't jump). */
 [data-panel]:not(:target):not(.open) { display: none; }
+
+/* Bracket layouts (templates/_bracket.html). html[data-bv] is set in <head> (base.html):
+   "rounds" = one round at a time (phones), "full" = every round side by side.
+   No JavaScript means no data-bv: the full layout shows and the View switch hides. */
+html:not([data-bv]) .bv-switch { display: none; }
+html:not([data-bv="rounds"]) [data-bv-only="rounds"],
+html[data-bv="rounds"] [data-bv-only="full"] { display: none; }
+[data-bv-set] { color: rgb(var(--s700)); }
+[data-bv-set]:hover { background-color: rgb(var(--s100)); }
+html[data-bv="rounds"] [data-bv-set="rounds"], html[data-bv="full"] [data-bv-set="full"] {
+  background-color: #13365E; color: #F8F8F8; box-shadow: 0 1px 2px rgb(0 0 0 / .2);
+}
+html.dark[data-bv="rounds"] [data-bv-set="rounds"], html.dark[data-bv="full"] [data-bv-set="full"] { background-color: #2a5a94; }
+.bv-tab { background-color: rgb(var(--surface)); color: #13365E; --tw-ring-color: rgb(var(--s300)); }
+html.dark .bv-tab { color: #a9c7ee; }
+.bv-tab[aria-selected="true"] { background-color: #13365E; color: #F8F8F8; --tw-ring-color: #13365E; }
+html.dark .bv-tab[aria-selected="true"] { background-color: #2a5a94; color: #F8F8F8; --tw-ring-color: #2a5a94; }
+.bv-dot.on { width: 1rem; background-color: #13365E; }
+html.dark .bv-dot.on { background-color: #a9c7ee; }
+
+/* By round, elimination: one round per screen, the next one peeking in at the edge. */
+html[data-bv="rounds"] .bv-track { overflow-y: hidden; transition: height 150ms ease; scroll-snap-type: x mandatory; scrollbar-width: none; scroll-padding-left: 1rem; }
+html[data-bv="rounds"] .bv-track::-webkit-scrollbar { display: none; }
+html[data-bv="rounds"] .bv-track > div { gap: .75rem; align-items: flex-start; }
+html[data-bv="rounds"] .bv-round { width: min(84vw, 24rem); scroll-snap-align: start; }
+html[data-bv="rounds"] .bv-round.bv-wide { width: min(90vw, 24rem); } /* admin cards hold score boxes */
+html[data-bv="rounds"] .bv-col { justify-content: flex-start; }
+
+/* By round, round robin: rounds stacked as cards; finished rounds fold to one line. */
+html[data-bv="rounds"] .bv-rr { overflow: visible; }
+html[data-bv="rounds"] .bv-rr-row { flex-direction: column; align-items: stretch; min-width: 0; gap: .5rem; }
+html[data-bv="rounds"] .bv-rr-round { width: auto; border-radius: 1rem; background-color: rgb(var(--surface)); box-shadow: 0 0 0 1px rgb(var(--s200)); }
+html[data-bv="rounds"] .bv-rr-round.bv-now { box-shadow: 0 0 0 1.5px #1f4b7f; scroll-margin-top: 1rem; }
+html.dark[data-bv="rounds"] .bv-rr-round.bv-now { box-shadow: 0 0 0 1.5px #5b8fd0; }
+html[data-bv="rounds"] .bv-rr-head { margin: 0; padding: .8rem 1rem; }
+html[data-bv="rounds"] .bv-rr-head > span:first-child { font-size: 1rem; text-transform: none; letter-spacing: 0; color: rgb(var(--ink)); }
+html[data-bv="rounds"] .bv-rr-body { padding: 0 .75rem .75rem; gap: .5rem; }
+html:not([data-bv="rounds"]) .bv-rr-head { pointer-events: none; }

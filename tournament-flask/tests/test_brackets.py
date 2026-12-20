@@ -500,3 +500,68 @@ def test_tapping_the_other_team_with_the_old_score_fixes_the_result(client, db, 
     # A new score that disagrees with the tap is still refused
     post(client, f"/admin/d/{div}/m/{m['id']}", {"g1_1": "11", "g1_2": "2", "winner": "2"})
     assert db.get_bracket(div)["matches"][0]["score"] is None
+
+
+# ---- "By round" / "Full bracket" layouts ----
+
+def _start_round(html):
+    import re
+    return [int(x) for x in re.findall(r'data-car data-start="(\d+)"', html)]
+
+
+def test_tab_labels_are_short():
+    assert bk.tab_label("Quarterfinals") == "Quarters"
+    assert bk.tab_label("Semifinals") == "Semis"
+    assert bk.tab_label("Round of 16") == "R16"
+    assert bk.tab_label("Losers round 3") == "L3"
+    assert bk.tab_label("Reset final (if needed)") == "Reset final"
+    assert bk.tab_label("Final") == "Final" and bk.tab_label("Round 2") == "Round 2"
+
+
+def test_bracket_page_has_view_switch_and_round_tabs(client, db, teams):
+    ev, div, ids = teams(8)
+    db.create_bracket(div, "single_elim")
+    html = client.get(f"/e/{ev}/bracket/{div}").get_data(as_text=True)
+    assert 'data-bv-set="rounds"' in html and "By round" in html
+    assert 'data-bv-set="full"' in html and "Full bracket" in html
+    assert ">Quarters<" in html and ">Semis<" in html and ">Final<" in html
+    assert "Round 1 of 3" in html and _start_round(html) == [0]
+    # Each match card is drawn once: both layouts share the same markup.
+    import re
+    assert len(re.findall(r'id="m\d+"', html)) == len(db.get_bracket(div)["matches"])
+    # The <head> picks the layout before the page paints.
+    assert "bracketView" in html and "data-bv" in html
+
+
+def test_by_round_opens_on_the_round_being_played(client, db, teams):
+    ev, div, ids = teams(4)
+    db.create_bracket(div, "single_elim")
+    b = db.get_bracket(div)
+    for m in [m for m in b["matches"] if m["round"] == 1]:
+        assert db.record_result(div, m["id"], 1) is None
+    html = client.get(f"/e/{ev}/bracket/{div}").get_data(as_text=True)
+    assert _start_round(html) == [1]
+    final = [m for m in db.get_bracket(div)["matches"] if m["round"] == 2][0]
+    assert db.record_result(div, final["id"], 1) is None
+    html = client.get(f"/e/{ev}/bracket/{div}").get_data(as_text=True)
+    assert _start_round(html) == [1]  # finished: the last round, with the final result
+
+
+def test_round_robin_has_short_and_full_standings(client, db, teams):
+    ev, div, ids = teams(4)
+    db.create_bracket(div, "round_robin")
+    html = client.get(f"/e/{ev}/bracket/{div}").get_data(as_text=True)
+    assert html.count("<h2 class=\"text-lg font-bold\">Standings</h2>") == 2
+    assert "W-L" in html and "Tap a team for its points" in html
+    assert 'href="#up-next"' in html and 'id="up-next"' in html
+    assert html.count("data-rr-round") == 3
+    assert "@x.com" not in html and "0917" not in html
+
+
+def test_admin_bracket_page_has_view_switch(client, db, teams):
+    ev, div, ids = teams(4)
+    db.create_bracket(div, "double_elim")
+    login(client)
+    html = client.get(f"/admin/d/{div}/bracket").get_data(as_text=True)
+    assert "Full bracket" in html and "By round" in html and "bv-wide" in html
+    assert len(_start_round(html)) == 3  # winners, losers and finals each get tabs

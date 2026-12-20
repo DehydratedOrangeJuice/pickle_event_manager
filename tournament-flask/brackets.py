@@ -371,6 +371,16 @@ def round_name(fmt, side, rnd, size):
     return f"Round of {size >> (rnd - 1)}"
 
 
+def tab_label(name):
+    """Short round name for the round tabs on phones: "Quarterfinals" -> "Quarters"."""
+    if name.startswith("Round of "):
+        return "R" + name[9:]
+    if name.startswith("Losers round "):
+        return "L" + name[13:]
+    return {"Quarterfinals": "Quarters", "Semifinals": "Semis",
+            "Reset final (if needed)": "Reset final"}.get(name, name)
+
+
 def sections(b):
     """Group a bracket's matches for the page:
     [(section title, [(round name, [match], [teams sitting out])])]."""
