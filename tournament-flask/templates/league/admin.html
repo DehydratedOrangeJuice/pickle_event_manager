@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf, input_cls, btn_cls, card_cls, back_cls with context %}
-{% from "league/_league.html" import team_badge, tie_card with context %}
+{% from "league/_league.html" import team_badge, tie_card, round_header with context %}
 {% block title %}{{ lgr.name }} · Admin · Pikol Bacolod Events{% endblock %}
 {% block width %}max-w-4xl{% endblock %}
 {% block content %}
@@ -250,7 +250,7 @@
   <p class="mt-2 {{ card_cls() }} text-sm text-slate-600">{% if week == lg.PLAYOFF_WEEK %}The playoffs are set from the standings once every regular-season tie has its four scores. Use <a class="underline" href="{{ url_for('admin_league', league_id=lgr.id, tab='standings') }}">Standings</a>.{% else %}Nothing scheduled.{% endif %}</p>
 {% else %}
 {% for rnd, ties in ov.weeks[week].items() %}
-<h3 class="mt-4 text-sm font-bold text-slate-600">Round {{ rnd }}{% set tm = lgr['round' ~ rnd ~ '_time'] %}{% if tm %} · {{ tm }}{% endif %}</h3>
+{{ round_header(rnd, lgr['round' ~ rnd ~ '_time'], first=loop.first) }}
 <div class="mt-2 grid gap-3 lg:grid-cols-2">
   {% for t in ties %}
   {% set A, B = ov.teams.get(t.a), ov.teams.get(t.b) %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "league/_league.html" import team_badge, league_header, tie_card with context %}
+{% from "league/_league.html" import team_badge, league_header, tie_card, round_header with context %}
 {% block title %}{{ lgr.name }} · Pikol League{% endblock %}
 {% block content %}
 {{ league_header(lgr, ov, tab) }}
@@ -82,7 +82,7 @@
     <a href="{{ url_for('league_schedule', league_id=lgr.id) }}#week-{{ week }}" class="text-sm font-semibold text-court-700 underline-offset-2 hover:underline">Full schedule</a>
   </div>
   {% for rnd, ties in ov.weeks[week].items() %}
-  <h3 class="mt-3 text-sm font-bold text-slate-600">Round {{ rnd }}{% set tm = lgr['round' ~ rnd ~ '_time'] %}{% if tm %} · {{ tm }}{% endif %}</h3>
+  {{ round_header(rnd, lgr['round' ~ rnd ~ '_time'], first=loop.first) }}
   <div class="mt-2 grid gap-2 sm:grid-cols-2">
     {% for t in ties %}{{ tie_card(t, ov.teams) }}{% endfor %}
   </div>
@@ -93,7 +93,7 @@
 <section class="mt-6">
   <h2 class="text-xl font-extrabold tracking-tight">Last week's results</h2>
   {% for rnd, ties in ov.weeks[last].items() %}
-  <h3 class="mt-3 text-sm font-bold text-slate-600">Week {{ last }} · Round {{ rnd }}</h3>
+  {{ round_header(rnd, prefix='Week ' ~ last, first=loop.first) }}
   <div class="mt-2 grid gap-2 sm:grid-cols-2">{% for t in ties %}{{ tie_card(t, ov.teams) }}{% endfor %}</div>
   {% endfor %}
 </section>
