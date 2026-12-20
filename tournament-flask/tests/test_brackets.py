@@ -448,3 +448,22 @@ def test_old_database_gets_new_columns(tmp_path, monkeypatch):
             assert c.execute(sa.text("SELECT seeds FROM brackets")).scalar() is None
     finally:
         dbmod._engine = None
+
+
+def test_long_score_inputs_are_refused_not_cut(client, db, teams):
+    ev, div, ids = teams(2)
+    db.create_bracket(div, "single_elim", ids)
+    m = db.get_bracket(div)["matches"][0]
+    login(client)
+    post(client, f"/admin/d/{div}/m/{m['id']}", {"action": "score", "g1_1": "1100", "g1_2": "5"})
+    assert db.get_bracket(div)["matches"][0]["state"] == "ready"
+
+
+def test_status_change_warns_when_team_is_in_a_bracket(client, db, teams):
+    ev, div, ids = teams(3)
+    db.create_bracket(div, "round_robin", ids)
+    assert db.in_bracket(ids[0]) and not db.in_bracket(10**6)
+    login(client)
+    post(client, f"/admin/reg/{ids[0]}", {"action": "cancelled", "event_id": str(ev)})
+    html = client.get(f"/admin/e/{ev}").get_data(as_text=True)
+    assert "still in its division&#39;s bracket" in html or "still in its division's bracket" in html

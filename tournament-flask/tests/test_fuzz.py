@@ -27,8 +27,10 @@ def test_random_requests_never_crash(app, db, as_admin):
     client = app.test_client()
     client.get("/status")
     if as_admin:
+        import security as sec
         with client.session_transaction() as s:
-            s["admin"] = True
+            s["admin"] = sec.admin_stamp(app.config["ADMIN_PASSWORD"], app.config["SECRET_KEY"])
+    assert (client.get("/admin").status_code == 200) == as_admin
     with client.session_transaction() as s:
         tok = s["csrf_token"]
     rules = [r for r in app.url_map.iter_rules() if r.endpoint not in ("static", "admin_logout")]

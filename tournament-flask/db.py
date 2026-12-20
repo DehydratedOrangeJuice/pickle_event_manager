@@ -102,13 +102,15 @@ def _ensure_columns(eng):
     """create_all skips tables that already exist, so add any nullable column a newer version
     of the app introduced (e.g. brackets.seeds). Never drops or changes a column."""
     insp = inspect(eng)
+    # Postgres: IF NOT EXISTS, so two gunicorn workers starting at once can't trip over each other.
+    guard = "IF NOT EXISTS " if eng.dialect.name == "postgresql" else ""
     with eng.begin() as c:
         for table in meta.sorted_tables:
             have = {col["name"] for col in insp.get_columns(table.name)}
-            for col in table.columns:
+            for col in table.columns:  # names come from the table definitions above, never from input
                 if col.name not in have and col.nullable and not col.primary_key:
-                    c.execute(text(f'ALTER TABLE {table.name} ADD COLUMN {col.name} '
-                                   f'{col.type.compile(eng.dialect)}'))
+                    c.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {guard}{col.name} "
+                                   f"{col.type.compile(eng.dialect)}"))
 
 def _ensure_indexes(eng):
     """create_all skips tables that already exist, indexes included, so add any missing ones."""
@@ -471,21 +473,29 @@ def create_bracket(division_id, fmt, team_ids=None, shuffle=False):
     Returns (bracket_id, None) or (None, error message)."""
     if fmt not in bk.FORMATS:
         return None, "Choose a bracket format."
-    confirmed = [t["id"] for t in confirmed_teams(division_id)]
-    team_ids = list(confirmed if team_ids is None else team_ids)
-    if len(set(team_ids)) != len(team_ids) or set(team_ids) - set(confirmed):
-        return None, "Only confirmed teams of this division can be in the bracket, once each."
-    if len(team_ids) < bk.MIN_TEAMS[fmt]:
-        return None, f"{bk.FORMATS[fmt]} needs at least {bk.MIN_TEAMS[fmt]} confirmed teams."
-    if len(team_ids) > bk.MAX_TEAMS_BY_FORMAT[fmt]:
-        return None, f"{bk.FORMATS[fmt]} can have at most {bk.MAX_TEAMS_BY_FORMAT[fmt]} teams."
-    if shuffle:
-        random.SystemRandom().shuffle(team_ids)
-    plan = bk.build(fmt, team_ids)
     with engine().begin() as c:
-        _lock_division(c, division_id)  # two draws at once: the second sees the first's bracket
+        # Locked first, so the teams checked are the teams drawn: a team rejected or a second
+        # draw at the same moment waits for this one.
+        if not _lock_division(c, division_id):
+            return None, "Division not found."
         if c.execute(select(brackets.c.id).where(brackets.c.division_id == division_id)).first():
             return None, "This division already has a bracket. Delete it first to draw again."
+        _expire(c)
+        confirmed = [r[0] for r in c.execute(
+            select(registrations.c.id).where(registrations.c.division_id == division_id,
+                                             registrations.c.status == "confirmed")
+            .order_by(registrations.c.created_at, registrations.c.id))]
+        team_ids = list(confirmed if team_ids is None else team_ids)
+        if len(set(team_ids)) != len(team_ids) or set(team_ids) - set(confirmed):
+            return None, "Only confirmed teams of this division can be in the bracket, once each."
+        if len(team_ids) < bk.MIN_TEAMS[fmt]:
+            return None, f"{bk.FORMATS[fmt]} needs at least {bk.MIN_TEAMS[fmt]} confirmed teams."
+        if len(team_ids) > bk.MAX_TEAMS_BY_FORMAT[fmt]:
+            return None, f"{bk.FORMATS[fmt]} can have at most {bk.MAX_TEAMS_BY_FORMAT[fmt]} teams."
+        if shuffle:
+            random.SystemRandom().shuffle(team_ids)
+        plan = bk.build(fmt, team_ids)
+        nums = bk.number(plan)
         bid = c.execute(insert(brackets).values(division_id=division_id, format=fmt,
                                                 size=bk.bracket_size(len(team_ids)),
                                                 seeds=",".join(map(str, team_ids)),
@@ -493,16 +503,13 @@ def create_bracket(division_id, fmt, team_ids=None, shuffle=False):
         ids = {}
         for m in plan:
             vals = {"bracket_id": bid, "side": m["side"], "round": m["round"], "pos": m["pos"],
-                    "team1_id": m["team1"], "team2_id": m["team2"]}
+                    "team1_id": m["team1"], "team2_id": m["team2"], "num": nums.get(m["key"])}
             for i in (1, 2):
                 src = m[f"src{i}"]
                 if src:
                     vals[f"src{i}_id"], vals[f"src{i}_kind"] = ids[src[0]], src[1]
             ids[m["key"]] = c.execute(insert(matches).values(**vals)).inserted_primary_key[0]
-        ms = _load(c, bid)
-        _resolve_and_save(c, ms, team_ids)
-        for key, num in bk.number(ms).items():
-            c.execute(update(matches).where(matches.c.id == ids[key]).values(num=num))
+        _resolve_and_save(c, _load(c, bid), team_ids)
         return bid, None
 
 def get_bracket(division_id):
@@ -559,6 +566,12 @@ def division_overview(event_id, divs, regs):
         elif n >= 2:
             states[div_id] = "ready"
     return pending, formats, states
+
+def in_bracket(reg_id):
+    """True if the registration plays in a drawn bracket."""
+    with engine().connect() as c:
+        return c.execute(select(matches.c.id).where(
+            or_(matches.c.team1_id == reg_id, matches.c.team2_id == reg_id)).limit(1)).first() is not None
 
 def delete_bracket(division_id):
     with engine().begin() as c:

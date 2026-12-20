@@ -81,7 +81,7 @@ def match_score(f):
     Range and level-game checks happen in brackets.parse_score (via db.record_result)."""
     games = []
     for g in range(1, bk.MAX_GAMES + 1):
-        a, b = (clean(f.get(f"g{g}_{i}"), 3) for i in (1, 2))
+        a, b = (clean(f.get(f"g{g}_{i}"), 12) for i in (1, 2))
         if not a and not b:
             continue
         if not a or not b:
