@@ -714,6 +714,9 @@ def clear_result(division_id, match_id):
 # A league is separate from events: its own teams with rosters, a fixed 8 week schedule of
 # ties (4 games each), standings and week 8 playoffs. New tables only; nothing above changes.
 GENDERS = ("M", "F")
+TEAM_STATUSES = ("pending", "confirmed", "rejected", "withdrawn")
+MAX_LEAGUE_SIGNUPS = 24   # spam guard: pending + confirmed teams one league takes
+LOGO_PREFIX = "logo"      # team logo assets are named "logo:<team id>"
 LEAGUE_DEFAULTS = {"roster_min": 6, "roster_max": 10, "min_men": 3, "min_women": 3,
                    "checkin_time": "6:00 PM", "round1_time": "6:30 PM", "round2_time": "8:15 PM"}
 leagues = Table("leagues", meta,
@@ -730,18 +733,23 @@ leagues = Table("leagues", meta,
     Column("prizes", Text),                           # one per line, shown on the league page
     Column("organizer", String(200)), Column("organizer_contact", Text),
     Column("is_public", Integer, default=0),          # shown on /league
+    Column("is_open", Integer, default=0),            # team sign-up open
     Column("deciders", Text),                         # team ids in deciding-game order, "4,7"
     Column("created_at", DateTime))
 league_teams = Table("league_teams", meta,
     Column("id", Integer, primary_key=True),
     Column("league_id", ForeignKey("leagues.id"), nullable=False),
-    Column("num", Integer, nullable=False),           # team number 1-8 in the schedule
+    Column("ref", String(20), unique=True),           # reference code, same look as registrations
+    Column("status", String(20), default="pending"),  # pending | confirmed | rejected | withdrawn
+    Column("num", Integer),                           # team number 1-8, given when the schedule is made
     Column("name", String(100), nullable=False),
     Column("contact_name", String(200)),              # captain; admin only, never public
     Column("contact_email", String(254)), Column("contact_phone", String(50)),
     Column("paid1", Integer, default=0), Column("paid2", Integer, default=0),  # fee instalments
-    Column("note", Text),
-    Index("ux_league_teams_num", "league_id", "num", unique=True))
+    Column("note", Text),                             # organizer's note, admin only
+    Column("created_at", DateTime),
+    Index("ux_league_teams_num", "league_id", "num", unique=True),
+    Index("ix_league_teams_league", "league_id"))
 league_players = Table("league_players", meta,
     Column("id", Integer, primary_key=True),
     Column("team_id", ForeignKey("league_teams.id"), nullable=False),
@@ -759,6 +767,14 @@ league_ties = Table("league_ties", meta,
     *[Column(name, Integer) for name in _GAME_COLS],  # points per game, None = not played yet
     Column("decider", Integer),                       # team that won a deciding game (playoffs)
     Index("ux_league_ties_slot", "league_id", "week", "round", "court", unique=True))
+# Who played each game, kept for disputes: two players per side per game (optional).
+league_lineups = Table("league_lineups", meta,
+    Column("id", Integer, primary_key=True),
+    Column("tie_id", ForeignKey("league_ties.id"), nullable=False),
+    Column("game", String(2), nullable=False),        # league.GAMES
+    Column("team_id", Integer, nullable=False),
+    Column("player_id", Integer, nullable=False),
+    Index("ix_league_lineups_tie", "tie_id"))
 league_deductions = Table("league_deductions", meta,
     Column("id", Integer, primary_key=True),
     Column("league_id", ForeignKey("leagues.id"), nullable=False),
@@ -769,7 +785,7 @@ league_deductions = Table("league_deductions", meta,
 
 LEAGUE_FIELDS = ("name", "start_date", "venue", "checkin_time", "round1_time", "round2_time",
                  "roster_min", "roster_max", "min_men", "min_women", "fee", "fee_note", "prizes",
-                 "organizer", "organizer_contact", "is_public")
+                 "organizer", "organizer_contact", "is_public", "is_open")
 
 def add_league(name, **vals):
     """Returns the new league's id. Values are checked by forms.league_form."""
@@ -800,6 +816,10 @@ def delete_league(league_id):
     """Delete a league with its teams, players, schedule and deductions."""
     with engine().begin() as c:
         team_ids = select(league_teams.c.id).where(league_teams.c.league_id == league_id)
+        tie_ids = select(league_ties.c.id).where(league_ties.c.league_id == league_id)
+        for tid in c.execute(team_ids).scalars().all():
+            c.execute(delete(assets).where(assets.c.name == f"{LOGO_PREFIX}:{tid}"))
+        c.execute(delete(league_lineups).where(league_lineups.c.tie_id.in_(tie_ids)))
         c.execute(delete(league_players).where(league_players.c.team_id.in_(team_ids)))
         for t in (league_ties, league_deductions, league_teams):
             c.execute(delete(t).where(t.c.league_id == league_id))
@@ -830,60 +850,138 @@ def roster_problems(lg_row, players):
         out.append(f"{women} of at least {lg_row['min_women']} women")
     return out
 
-def _team_values(name, contact_name, contact_email, contact_phone):
+def _team_values(name, contact_name, contact_email, contact_phone, need_contact=True):
     """Checked team details, or an error string."""
     name = validate.text(name, 200)
     if not name or not validate.has_letter_or_digit(name):
         return "Please enter the team name."
     if len(name) > 60:
         return "Team names can be at most 60 characters."
-    vals = {"name": name}
+    if any(ch in name for ch in "<>{}[]\\|="):
+        return "Team names can't use < > { } [ ] \\ | or =."
     contact_name, err = validate.person_name(contact_name)
     if err:
-        return "Captain: " + err[0].lower() + err[1:]
-    vals["contact_name"] = contact_name or None
-    if contact_email:
+        return "Team contact: " + err[0].lower() + err[1:]
+    if need_contact and not contact_name:
+        return "Please enter the team contact's name."
+    if contact_email or need_contact:
         contact_email, err = validate.email(contact_email)
         if err:
             return err
-    vals["contact_email"] = contact_email or None
-    if contact_phone:
+    if contact_phone or need_contact:
         contact_phone, err = validate.phone(contact_phone)
         if err:
             return err
-    vals["contact_phone"] = contact_phone or None
-    return vals
+    return {"name": name, "contact_name": contact_name or None,
+            "contact_email": contact_email or None, "contact_phone": contact_phone or None}
 
-def add_league_team(league_id, name, contact_name=None, contact_email=None, contact_phone=None):
-    """Returns (team id, None) or (None, error). Teams get the next free number 1-8."""
+def _roster_values(lgr, players):
+    """Check a roster: [(name, gender)] with blank rows skipped. Returns (rows, error)."""
+    rows, seen = [], set()
+    for name, gender in players:
+        name, err = validate.person_name(name)
+        if err:
+            return None, err
+        if not name:
+            continue
+        if gender not in GENDERS:
+            return None, f"Pick M or F for {name}."
+        if name.casefold() in seen:
+            return None, f"{name} is on the roster twice."
+        seen.add(name.casefold())
+        rows.append((name, gender))
+    probs = roster_problems(lgr, [{"gender": g} for _, g in rows])
+    if lgr["roster_max"] and len(rows) > lgr["roster_max"]:
+        probs.insert(0, f"{len(rows)} players, at most {lgr['roster_max']}")
+    if probs:
+        return None, "The roster needs fixing: " + "; ".join(probs) + "."
+    return rows, None
+
+def _same_name(c, league_id, name, but=None):
+    q = select(league_teams.c.id).where(
+        league_teams.c.league_id == league_id, league_teams.c.status.in_(["pending", "confirmed"]),
+        func.lower(league_teams.c.name) == name.lower())
+    if but:
+        q = q.where(league_teams.c.id != but)
+    return c.execute(q).first() is not None
+
+def _confirmed_count(c, league_id):
+    return c.execute(select(func.count()).select_from(league_teams).where(
+        league_teams.c.league_id == league_id, league_teams.c.status == "confirmed")).scalar()
+
+def register_league_team(league_id, name, contact_name, contact_email, contact_phone, players,
+                         by_admin=False, confirm=False):
+    """A team signs up with its roster ([(name, "M"/"F")]); the organizer approves it later.
+    One contact (name, email, phone) per team; other players give names only.
+    by_admin: the organizer adds it (works while sign-up is closed); confirm: approve at once.
+    Returns (ref, None) or (None, error)."""
     vals = _team_values(name, contact_name, contact_email, contact_phone)
     if isinstance(vals, str):
         return None, vals
+    if not vals["contact_email"] or not vals["contact_phone"]:
+        return None, "Please enter the team contact's email and phone number."
     with engine().begin() as c:
-        if not _lock_league(c, league_id):
-            return None, "League not found."
-        if _has_schedule(c, league_id):
-            return None, "The schedule is already made, so teams can't be added."
-        nums = {r[0] for r in c.execute(select(league_teams.c.num)
-                                        .where(league_teams.c.league_id == league_id))}
-        free = [n for n in range(1, lg.TEAMS + 1) if n not in nums]
-        if not free:
-            return None, f"A league has {lg.TEAMS} teams. Remove one first."
-        names = {r[0].casefold() for r in c.execute(
-            select(league_teams.c.name).where(league_teams.c.league_id == league_id))}
-        if vals["name"].casefold() in names:
-            return None, "Another team already has that name."
-        return c.execute(insert(league_teams).values(league_id=league_id, num=free[0], **vals)
-                         ).inserted_primary_key[0], None
+        lgr = _lock_league(c, league_id)
+        if not lgr or not (lgr["is_open"] or by_admin):
+            return None, "Team sign-up is closed for this league."
+        rows, err = _roster_values(lgr, players)
+        if err:
+            return None, err
+        if _same_name(c, league_id, vals["name"]):
+            return None, "Another team already uses that name. Please pick another."
+        active = c.execute(select(func.count()).select_from(league_teams).where(
+            league_teams.c.league_id == league_id,
+            league_teams.c.status.in_(["pending", "confirmed"]))).scalar()
+        if active >= MAX_LEAGUE_SIGNUPS and not by_admin:
+            return None, "This league has all the sign-ups it can take. Please contact the organizer."
+        if not by_admin and c.execute(select(league_teams.c.id).where(
+                league_teams.c.league_id == league_id, league_teams.c.status == "pending",
+                or_(func.lower(league_teams.c.contact_email) == vals["contact_email"].lower(),
+                    league_teams.c.contact_phone == vals["contact_phone"]))).first():
+            return None, ("This contact already has a team waiting for approval. "
+                          "Please contact the organizer to change it.")
+        status = "pending"
+        if confirm:
+            if _has_schedule(c, league_id):
+                return None, "The schedule is already made, so no more teams can be approved."
+            if _confirmed_count(c, league_id) >= lg.TEAMS:
+                return None, f"{lg.TEAMS} teams are already approved."
+            status = "confirmed"
+        ref = new_ref()
+        while c.execute(select(league_teams.c.id).where(league_teams.c.ref == ref)).first() or \
+                c.execute(select(registrations.c.id).where(registrations.c.ref == ref)).first():
+            ref = new_ref()
+        tid = c.execute(insert(league_teams).values(
+            league_id=league_id, ref=ref, status=status, created_at=now(), **vals)
+        ).inserted_primary_key[0]
+        for pname, gender in rows:
+            c.execute(insert(league_players).values(team_id=tid, name=pname, gender=gender))
+        return ref, None
 
 def get_league_team(team_id):
     with engine().connect() as c:
         return _row(c, league_teams, team_id)
 
+def get_league_team_by_ref(ref):
+    """The team with its league and players (for the status page), or None."""
+    ref = validate.ref_code(ref)
+    if not ref:
+        return None
+    with engine().connect() as c:
+        t = c.execute(select(league_teams).where(league_teams.c.ref == ref)).mappings().first()
+        if not t:
+            return None
+        t = dict(t)
+        t["league"] = _row(c, leagues, t["league_id"])
+        t["players"] = [dict(p) for p in c.execute(select(league_players).where(
+            league_players.c.team_id == t["id"]).order_by(league_players.c.gender,
+                                                          league_players.c.name)).mappings()]
+        return t
+
 def set_league_team(team_id, name, contact_name=None, contact_email=None, contact_phone=None,
                     paid1=None, paid2=None, note=None):
-    """Returns an error string or None."""
-    vals = _team_values(name, contact_name, contact_email, contact_phone)
+    """Organizer edits a team's details. Returns an error string or None."""
+    vals = _team_values(name, contact_name, contact_email, contact_phone, need_contact=False)
     if isinstance(vals, str):
         return vals
     if paid1 is not None:
@@ -895,45 +993,72 @@ def set_league_team(team_id, name, contact_name=None, contact_email=None, contac
         t = _row(c, league_teams, team_id)
         if not t:
             return "Team not found."
-        if c.execute(select(league_teams.c.id).where(
-                league_teams.c.league_id == t["league_id"], league_teams.c.id != team_id,
-                func.lower(league_teams.c.name) == vals["name"].lower())).first():
+        if _same_name(c, t["league_id"], vals["name"], but=team_id):
             return "Another team already has that name."
         c.execute(update(league_teams).where(league_teams.c.id == team_id).values(**vals))
     return None
 
-def delete_league_team(team_id):
-    """Only before the schedule is made. Returns an error string or None."""
+def set_league_team_status(team_id, status):
+    """Approve (confirmed), reject, withdraw or reopen (pending) a team.
+    At most 8 approved teams; once the schedule is made the 8 can't change."""
+    if status not in TEAM_STATUSES:
+        return "Unknown status."
     with engine().begin() as c:
         t = _row(c, league_teams, team_id)
         if not t:
             return "Team not found."
         _lock_league(c, t["league_id"])
-        if _has_schedule(c, t["league_id"]):
-            return "The schedule is already made, so this team can't be removed."
+        if t["status"] == status:
+            return None
+        if _has_schedule(c, t["league_id"]) and "confirmed" in (t["status"], status):
+            return "The schedule is already made, so the 8 teams are fixed."
+        if status == "confirmed":
+            if _confirmed_count(c, t["league_id"]) >= lg.TEAMS:
+                return f"{lg.TEAMS} teams are already approved. Move one back first."
+            if _same_name(c, t["league_id"], t["name"], but=team_id):
+                return "Another team already has that name. Rename this one first."
+        c.execute(update(league_teams).where(league_teams.c.id == team_id).values(status=status))
+    return None
+
+def delete_league_team(team_id):
+    """Delete a team that isn't in the schedule. Returns an error string or None."""
+    with engine().begin() as c:
+        t = _row(c, league_teams, team_id)
+        if not t:
+            return "Team not found."
+        _lock_league(c, t["league_id"])
+        if c.execute(select(league_ties.c.id).where(or_(league_ties.c.team_a == team_id,
+                                                        league_ties.c.team_b == team_id))
+                     .limit(1)).first():
+            return "This team is in the schedule, so it can't be deleted."
         c.execute(delete(league_players).where(league_players.c.team_id == team_id))
+        c.execute(delete(league_deductions).where(league_deductions.c.team_id == team_id))
+        c.execute(delete(assets).where(assets.c.name == f"{LOGO_PREFIX}:{team_id}"))
         c.execute(delete(league_teams).where(league_teams.c.id == team_id))
     return None
 
 def set_team_numbers(league_id, order):
-    """Renumber the teams: `order` is team ids, team 1 first. Before the schedule only."""
+    """Renumber the approved teams: `order` is team ids, team 1 first. Before the schedule only."""
     with engine().begin() as c:
         if not _lock_league(c, league_id):
             return "League not found."
         if _has_schedule(c, league_id):
             return "The schedule is already made, so team numbers are fixed."
-        ids = [r[0] for r in c.execute(select(league_teams.c.id)
-                                       .where(league_teams.c.league_id == league_id))]
+        ids = [r[0] for r in c.execute(select(league_teams.c.id).where(
+            league_teams.c.league_id == league_id, league_teams.c.status == "confirmed"))]
         if sorted(order) != sorted(ids):
-            return "Give every team of this league a number once."
-        for i, tid in enumerate(order):  # two steps, so the unique index never sees a clash
-            c.execute(update(league_teams).where(league_teams.c.id == tid).values(num=100 + i))
-        for i, tid in enumerate(order, start=1):
-            c.execute(update(league_teams).where(league_teams.c.id == tid).values(num=i))
+            return "Give every approved team a number once."
+        _number(c, league_id, order)
     return None
 
+def _number(c, league_id, order):
+    c.execute(update(league_teams).where(league_teams.c.league_id == league_id).values(num=None))
+    for i, tid in enumerate(order, start=1):
+        c.execute(update(league_teams).where(league_teams.c.id == tid).values(num=i))
+
 def add_league_player(team_id, name, gender):
-    """Returns (player id, None) or (None, error). The roster maximum applies."""
+    """Organizer adds a player. Returns (player id, None) or (None, error). The roster
+    maximum applies."""
     name, err = validate.person_name(name)
     if err or not name:
         return None, err or "Please enter the player's name."
@@ -953,26 +1078,52 @@ def add_league_player(team_id, name, gender):
         return c.execute(insert(league_players).values(team_id=team_id, name=name, gender=gender)
                          ).inserted_primary_key[0], None
 
-def delete_league_player(player_id):
+def delete_league_player(team_id, player_id):
+    """Remove a player who hasn't played a game yet (lineups keep who played)."""
     with engine().begin() as c:
-        c.execute(delete(league_players).where(league_players.c.id == player_id))
+        if c.execute(select(league_lineups.c.id).where(league_lineups.c.player_id == player_id)
+                     .limit(1)).first():
+            return "This player is in a recorded lineup, so they stay on the roster."
+        c.execute(delete(league_players).where(league_players.c.id == player_id,
+                                               league_players.c.team_id == team_id))
+    return None
 
-def league_teams_of(league_id):
-    """Teams in number order, each with `players` (name order) and `problems`."""
+def league_teams_of(league_id, statuses=("confirmed",)):
+    """Teams (approved only by default) in number order, then sign-up order, each with
+    `players` (men first, by name), `problems` and `has_logo`."""
     with engine().connect() as c:
         lgr = _row(c, leagues, league_id)
-        teams = [dict(r) for r in c.execute(select(league_teams).where(
-            league_teams.c.league_id == league_id).order_by(league_teams.c.num)).mappings()]
+        q = select(league_teams).where(league_teams.c.league_id == league_id)
+        if statuses:
+            q = q.where(league_teams.c.status.in_(statuses))
+        teams = [dict(r) for r in c.execute(q.order_by(
+            league_teams.c.num.is_(None), league_teams.c.num, league_teams.c.created_at,
+            league_teams.c.id)).mappings()]
         ids = [t["id"] for t in teams]
-        players = {}
+        players, logos = {}, set()
         if ids:
             for p in c.execute(select(league_players).where(league_players.c.team_id.in_(ids))
-                               .order_by(league_players.c.gender, league_players.c.name)).mappings():
+                               .order_by(league_players.c.gender.desc(), league_players.c.name)
+                               ).mappings():
                 players.setdefault(p["team_id"], []).append(dict(p))
+            names = [f"{LOGO_PREFIX}:{i}" for i in ids]
+            logos = {int(r[0].split(":")[1]) for r in c.execute(
+                select(assets.c.name).where(assets.c.name.in_(names)))}
         for t in teams:
             t["players"] = players.get(t["id"], [])
             t["problems"] = roster_problems(lgr, t["players"]) if lgr else []
+            t["has_logo"] = t["id"] in logos
         return teams
+
+def save_team_logo(team_id, data):
+    save_asset(f"{LOGO_PREFIX}:{team_id}", data)
+
+def get_team_logo(team_id):
+    return get_asset(f"{LOGO_PREFIX}:{team_id}")
+
+def delete_team_logo(team_id):
+    with engine().begin() as c:
+        c.execute(delete(assets).where(assets.c.name == f"{LOGO_PREFIX}:{team_id}"))
 
 # -- schedule and scores
 
@@ -999,15 +1150,14 @@ def make_league_schedule(league_id, shuffle=False):
         if _has_schedule(c, league_id):
             return "This league already has a schedule."
         teams = [r[0] for r in c.execute(select(league_teams.c.id).where(
-            league_teams.c.league_id == league_id).order_by(league_teams.c.num))]
+            league_teams.c.league_id == league_id, league_teams.c.status == "confirmed")
+            .order_by(league_teams.c.num.is_(None), league_teams.c.num,
+                      league_teams.c.created_at, league_teams.c.id))]
         if len(teams) != lg.TEAMS:
-            return f"The schedule needs {lg.TEAMS} teams; this league has {len(teams)}."
+            return f"The schedule needs {lg.TEAMS} approved teams; this league has {len(teams)}."
         if shuffle:
             random.SystemRandom().shuffle(teams)
-            for i, tid in enumerate(teams):
-                c.execute(update(league_teams).where(league_teams.c.id == tid).values(num=100 + i))
-            for i, tid in enumerate(teams, start=1):
-                c.execute(update(league_teams).where(league_teams.c.id == tid).values(num=i))
+        _number(c, league_id, teams)
         for t in lg.regular_schedule():
             c.execute(insert(league_ties).values(
                 league_id=league_id, week=t["week"], round=t["round"], court=t["court"],
@@ -1020,7 +1170,10 @@ def delete_league_schedule(league_id):
         _lock_league(c, league_id)
         if any(t["summary"]["played"] for t in _ties(c, league_id)):
             return "Scores are already in. Clear them first to remake the schedule."
+        c.execute(delete(league_lineups).where(league_lineups.c.tie_id.in_(
+            select(league_ties.c.id).where(league_ties.c.league_id == league_id))))
         c.execute(delete(league_ties).where(league_ties.c.league_id == league_id))
+        c.execute(update(league_teams).where(league_teams.c.league_id == league_id).values(num=None))
     return None
 
 def _deductions(c, league_id):
@@ -1089,7 +1242,8 @@ def make_playoffs(league_id):
         if left:
             return f"{left} regular-season ties still need all four scores."
         teams = [dict(r) for r in c.execute(select(league_teams).where(
-            league_teams.c.league_id == league_id).order_by(league_teams.c.num)).mappings()]
+            league_teams.c.league_id == league_id, league_teams.c.status == "confirmed")
+            .order_by(league_teams.c.num)).mappings()]
         rows = _standings(c, lgr, teams, ties)
         if lg.needs_decider(rows):
             return "Some teams are level on every tiebreaker. Record the deciding game first."
@@ -1106,6 +1260,7 @@ def delete_playoffs(league_id):
         po = [t for t in _ties(c, league_id) if t["stage"] != "regular"]
         if any(t["summary"]["played"] for t in po):
             return "Playoff scores are already in. Clear them first."
+        c.execute(delete(league_lineups).where(league_lineups.c.tie_id.in_([t["id"] for t in po])))
         c.execute(delete(league_ties).where(league_ties.c.league_id == league_id,
                                             league_ties.c.stage != "regular"))
     return None
@@ -1123,10 +1278,62 @@ def set_league_deciders(league_id, order):
                   .values(deciders=",".join(map(str, order)) or None))
     return None
 
-def record_tie(league_id, tie_id, games, decider=None):
+def _check_lineups(c, t, lineups):
+    """Check a lineup {game: {"a": [player ids], "b": [...]}} against the two rosters.
+    Returns (rows to insert, None) or (None, error)."""
+    rows = []
+    if not lineups:
+        return rows, None
+    roster = {}
+    for side in ("a", "b"):
+        team = t["team_" + side]
+        roster[side] = {p["id"]: p for p in c.execute(select(league_players).where(
+            league_players.c.team_id == team)).mappings()}
+    mixed = {"a": set(), "b": set()}
+    for kind in lg.GAMES:
+        for side in ("a", "b"):
+            ids = [i for i in (lineups.get(kind) or {}).get(side) or [] if i]
+            if not ids:
+                continue
+            name = lg.GAME_NAMES[kind]
+            if len(ids) != 2 or ids[0] == ids[1]:
+                return None, f"{name}: pick two different players for each team."
+            ps = [roster[side].get(i) for i in ids]
+            if None in ps:
+                return None, f"{name}: pick players from the team's roster."
+            genders = sorted(p["gender"] for p in ps)
+            need = {"WD": ["F", "F"], "MD": ["M", "M"]}.get(kind, ["F", "M"])
+            if genders != need:
+                return None, f"{name}: needs " + {"WD": "two women", "MD": "two men"}.get(
+                    kind, "one man and one woman") + "."
+            if kind in ("XA", "XB"):
+                again = [p["name"] for p in ps if p["id"] in mixed[side]]
+                if again:
+                    return None, f"{again[0]} can play only one mixed doubles game per tie."
+                mixed[side].update(ids)
+            rows += [{"tie_id": t["id"], "game": kind, "team_id": t["team_" + side],
+                      "player_id": i} for i in ids]
+    return rows, None
+
+def tie_lineups(league_id):
+    """{tie id: {game: {team id: [player names]}}} for the league's recorded lineups."""
+    out = {}
+    with engine().connect() as c:
+        q = (select(league_lineups.c.tie_id, league_lineups.c.game, league_lineups.c.team_id,
+                    league_lineups.c.player_id, league_players.c.name)
+             .join(league_ties, league_ties.c.id == league_lineups.c.tie_id)
+             .join(league_players, league_players.c.id == league_lineups.c.player_id)
+             .where(league_ties.c.league_id == league_id).order_by(league_lineups.c.id))
+        for r in c.execute(q).mappings():
+            out.setdefault(r["tie_id"], {}).setdefault(r["game"], {}).setdefault(
+                r["team_id"], []).append({"id": r["player_id"], "name": r["name"]})
+    return out
+
+def record_tie(league_id, tie_id, games, decider=None, lineups=None):
     """Save a tie's scores. `games`: four (a, b) pairs or None (not played), in league.GAMES
     order. `decider`: the team that won a deciding game, for a playoff tie level after four
-    games. Returns an error string or None."""
+    games. `lineups` (optional): {game: {"a": [2 player ids], "b": [...]}}; given, it replaces
+    the tie's recorded lineup. Returns an error string or None."""
     games = list(games)
     if len(games) != len(lg.GAMES):
         return "A tie has four games."
@@ -1161,10 +1368,17 @@ def record_tie(league_id, tie_id, games, decider=None):
                    and x["summary"]["played"] and {x["team_a"], x["team_b"]} & {t["team_a"], t["team_b"]}]
             if fed:
                 return "A round 2 tie fed by this one already has scores. Clear that one first."
+        rows, err = _check_lineups(c, t, lineups)
+        if err:
+            return err
         vals = {"decider": new["decider"]}
         for kind, g in zip(lg.GAMES, games):
             vals[f"{kind.lower()}_a"], vals[f"{kind.lower()}_b"] = g if g else (None, None)
         c.execute(update(league_ties).where(league_ties.c.id == tie_id).values(**vals))
+        if lineups is not None:
+            c.execute(delete(league_lineups).where(league_lineups.c.tie_id == tie_id))
+            for r in rows:
+                c.execute(insert(league_lineups).values(**r))
         _refill_playoffs(c, league_id)
     return None
 
