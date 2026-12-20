@@ -81,7 +81,7 @@ npm install; npm run build:css   # rebuild static/tailwind.css after adding new 
 - [x] Admin login: constant-time password compare, delay/lockout after failed attempts, Flask session with `SECRET_KEY`
 - [x] Longer, non-guessable reference codes (`PK-` + 8 chars, no look-alike letters)
 - [x] Replace the Tailwind Play CDN with a built CSS file (2026-12-20)
-- [x] Privacy notice wording in `templates/privacy.html` (2026-12-20). The site contact comes from `PRIVACY_CONTACT_NAME` / `PRIVACY_CONTACT_EMAIL`; until they're set it points people to the event organizer. Bump `PRIVACY_UPDATED` in `app.py` when the wording changes.
+- [x] Privacy notice wording in `templates/privacy.html` (2026-12-20). The site contact comes from `PRIVACY_CONTACT_NAME` / `PRIVACY_CONTACT_EMAIL`, set in `render.yaml` to Pikol Bacolod, pikolbacolod@proton.me (Lloyd, 2026-12-20); without them the notice points people to the event organizer. Bump `PRIVACY_UPDATED` in `app.py` when the wording changes.
 - [x] CSV export must neutralise spreadsheet formulas (prefix cells starting with = + - @ with a quote)
 - [x] Privacy notice + consent checkbox (Philippine Data Privacy Act)
 - [x] Validate and size-limit QR uploads (images only)

@@ -16,6 +16,11 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.14.10
+      # Shown on /privacy as the contact for data questions (not secrets).
+      - key: PRIVACY_CONTACT_NAME
+        value: Pikol Bacolod
+      - key: PRIVACY_CONTACT_EMAIL
+        value: pikolbacolod@proton.me
       - key: DATABASE_URL     # Neon connection string (postgresql://...?sslmode=require)
         sync: false
       - key: SECRET_KEY       # 32+ random characters: py -c "import secrets; print(secrets.token_hex(32))"
