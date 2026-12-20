@@ -135,8 +135,9 @@ def seed():
                "bank_transfer", "GCash 0917 000 1001 (Pikol Club).")
     division(ev, "Open Doubles", "doubles", 16, 900)
 
-    # 6) A league three weeks in, plus a team waiting for approval.
+    # 6) A league three weeks in, and next season's league still taking sign-ups.
     out.append(seed_league(rnd, names))
+    out.append(seed_upcoming_league(rnd, names))
 
     out.append(f"{counter[0]} teams. Admin: http://127.0.0.1:5000/admin")
     return out
@@ -169,6 +170,38 @@ def _game(rnd, closeness):
     return (11, loser)
 
 
+UPCOMING_TEAMS = ["Dink Dynasty", "Kitchen Kings", "Net Ninjas", "Lob City", "Paddle Pirates",
+                  "Smash Bros Bacolod"]
+
+
+def seed_upcoming_league(rnd, names, approved=5, starts_in_days=21):
+    """A league that hasn't started: sign-up open, `approved` teams in, one more waiting for
+    approval, so there are free spots to try the public sign-up form."""
+    start = (datetime.now() + timedelta(days=starts_in_days)).date()
+    lid = db.add_league(
+        "Pikol League Season 2", start_date=start.isoformat(),
+        venue="Paglaum Sports Complex, Bacolod", checkin_time="6:00 PM",
+        round1_time="6:30 PM", round2_time="8:00 PM", fee=15000,
+        fee_note="Payable in two parts: before week 1 and by week 3.",
+        prizes="Champion: ₱25,000\nRunner-up: ₱15,000\nThird place: ₱10,000",
+        organizer="Pikol Bacolod Club",
+        organizer_contact="0917 000 1001\nfacebook.com/example.pikolclub",
+        is_public=1, is_open=1)
+    for i, team in enumerate(UPCOMING_TEAMS[:approved + 1]):
+        size = rnd.randint(6, 8)
+        men = rnd.randint(3, size - 3)
+        roster = [(names(), "M") for _ in range(men)] + [(names(), "F") for _ in range(size - men)]
+        ref, err = db.register_league_team(
+            lid, team, names(), f"season2-{i}@example.com", f"0917 000 {6000 + i:04d}", roster,
+            by_admin=True, confirm=i < approved)
+        assert ref, err
+    for t in db.league_teams_of(lid, statuses=None):
+        logo = _demo_logo(t["name"])
+        if logo:
+            db.save_team_logo(t["id"], logo)
+    return f"League {lid}: Pikol League Season 2 (sign-up open)"
+
+
 def seed_league(rnd, names, weeks_played=3, game_night=None):
     """A Pikol League with 8 approved teams (6 to 9 players each), the schedule made, and the
     first `weeks_played` weeks scored with lineups. One more team waits for approval."""
@@ -181,7 +214,7 @@ def seed_league(rnd, names, weeks_played=3, game_night=None):
         prizes="Champion: ₱25,000\nRunner-up: ₱15,000\nThird place: ₱10,000",
         organizer="Pikol Bacolod Club",
         organizer_contact="0917 000 1001\nfacebook.com/example.pikolclub",
-        is_public=1, is_open=1)
+        is_public=1, is_open=0)
     strength = {}
     for i, team in enumerate(LEAGUE_TEAMS):
         size = rnd.randint(6, 9)

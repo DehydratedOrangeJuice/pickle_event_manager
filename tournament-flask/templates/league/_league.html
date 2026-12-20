@@ -35,7 +35,7 @@
   </div>
 </section>
 <nav class="mt-3 grid grid-cols-3 gap-1 rounded-2xl bg-surface p-1 text-center text-sm font-bold shadow-sm ring-1 ring-slate-200 {{ 'sm:grid-cols-4' if lgr.is_open and not (ov and ov.weeks) }}" aria-label="League pages">
-  {% set tabs = [('home', 'Standings', url_for('league_home', league_id=lgr.id)),
+  {% set tabs = [('home', 'Standings' if ov and ov.weeks else 'Overview', url_for('league_home', league_id=lgr.id)),
                  ('schedule', 'Schedule', url_for('league_schedule', league_id=lgr.id)),
                  ('teams', 'Teams', url_for('league_teams', league_id=lgr.id))] %}
   {% for key, label, href in tabs %}
