@@ -14,7 +14,7 @@
 </div>
 
 {% if b %}
-  <p class="mt-3 text-sm text-slate-600">Type each team's points per game and press <strong>Save score</strong>: the games won decide the winner. No score? Tap the team that won. To fix a result, change the score or tap the other team, or <strong>Clear</strong> it{% if b.standings is none %} (clear later matches first){% endif %}.{% if b.standings is not none %} Points count toward the tiebreakers, so record them when you can.{% endif %}</p>
+  <p class="mt-3 text-sm text-slate-600">Type each team's points per game and press <strong>Save score</strong>: the games won decide the winner. No score? Tap the team that won. To fix a result, change the score, or tap the other team (that removes the old score), or <strong>Clear</strong> it{% if b.standings is none %} (clear later matches first){% endif %}.{% if b.standings is not none %} Points count toward the tiebreakers, so record them when you can.{% endif %}</p>
   {{ bracket(b, sections, True) }}
 
   <section class="mt-8 {{ card_cls() }}">

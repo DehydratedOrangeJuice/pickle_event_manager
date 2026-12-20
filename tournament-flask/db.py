@@ -624,7 +624,9 @@ def record_result(division_id, match_id, winner_slot, score=None):
         if m["state"] not in (bk.READY, bk.DONE):
             return "This match can't take a result yet."
         if by_score and winner_slot and by_score != winner_slot:
-            return "The score shows the other team winning. Check the score, or tap the other team."
+            if games != bk.games_of(m):
+                return "The score shows the other team winning. Check the score, or tap the other team."
+            games = []  # a tap on the other team, sent with the old score: the old score goes
         winner_slot = winner_slot or by_score
         if winner_slot is None:
             if m["state"] != bk.DONE:

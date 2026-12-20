@@ -470,3 +470,33 @@ def test_status_change_warns_when_team_is_in_a_bracket(client, db, teams):
     post(client, f"/admin/reg/{ids[0]}", {"action": "cancelled", "event_id": str(ev)})
     html = client.get(f"/admin/e/{ev}").get_data(as_text=True)
     assert "still in its division&#39;s bracket" in html or "still in its division's bracket" in html
+
+
+def test_old_winner_first_scores_are_read_the_right_way_round(db, teams):
+    ev, div, ids = teams(2)
+    db.create_bracket(div, "single_elim", ids)
+    m = db.get_bracket(div)["matches"][0]
+    assert db.record_result(div, m["id"], 2) is None
+    with db.engine().begin() as c:  # an old free-text score, written winner first
+        c.execute(db.update(db.matches).where(db.matches.c.id == m["id"]).values(score="11-7, 11-8"))
+    m2 = db.get_bracket(div)["matches"][0]
+    assert m2["games"] == [(7, 11), (8, 11)]
+    with db.engine().begin() as c:  # a score that fits neither way counts nothing
+        c.execute(db.update(db.matches).where(db.matches.c.id == m["id"]).values(score="11-7, 7-11"))
+    assert db.get_bracket(div)["matches"][0]["games"] == []
+
+
+def test_tapping_the_other_team_with_the_old_score_fixes_the_result(client, db, teams):
+    ev, div, ids = teams(2)
+    db.create_bracket(div, "single_elim", ids)
+    m = db.get_bracket(div)["matches"][0]
+    login(client)
+    form = {"g1_1": "11", "g1_2": "7", "g2_1": "11", "g2_2": "9"}
+    post(client, f"/admin/d/{div}/m/{m['id']}", dict(form, action="score"))
+    assert db.get_bracket(div)["champion"] == m["team1"]
+    post(client, f"/admin/d/{div}/m/{m['id']}", dict(form, winner="2"))  # same old score, tap team 2
+    b = db.get_bracket(div)
+    assert b["champion"] == m["team2"] and b["matches"][0]["score"] is None
+    # A new score that disagrees with the tap is still refused
+    post(client, f"/admin/d/{div}/m/{m['id']}", {"g1_1": "11", "g1_2": "2", "winner": "2"})
+    assert db.get_bracket(div)["matches"][0]["score"] is None

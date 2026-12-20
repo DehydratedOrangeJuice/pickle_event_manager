@@ -264,9 +264,19 @@ def format_score(games):
 
 
 def games_of(m):
-    """The parsed games of a match's stored score, or [] (also for an unreadable old score)."""
+    """The parsed games of a match's stored score, team1 first, or [] for none or an
+    unreadable old score. Scores saved before 2026-12-20 were free text, often winner
+    first: when a played match's score says the other team won, it is read flipped, and
+    dropped if that doesn't fit either."""
     games, err = parse_score(m.get("score"))
-    return games if not err else []
+    if err or not games:
+        return []
+    if m.get("state") == DONE and m.get("winner") is not None:
+        slot = 1 if m["winner"] == m["team1"] else 2
+        if score_winner(games) != slot:
+            flipped = [(b, a) for a, b in games]
+            return flipped if score_winner(flipped) == slot else []
+    return games
 
 
 def score_winner(games):
