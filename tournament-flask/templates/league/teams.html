@@ -14,7 +14,7 @@
         <span class="block truncate text-lg font-extrabold tracking-tight">{{ t.name }}</span>
         <span class="block text-xs text-slate-500">{% if t.num %}Team {{ t.num }} · {% endif %}{{ t.players | length }} players{% if ov.weeks %} · #{{ rank[t.id].rank }} with {{ rank[t.id].points }} pts{% endif %}</span>
       </span>
-      <span class="text-slate-400 group-open:rotate-180" aria-hidden="true">▾</span>
+      <span class="inline-block text-slate-400 group-open:rotate-180" aria-hidden="true">▾</span>
     </summary>
     <ul class="grid grid-cols-2 gap-x-4 gap-y-1 border-t border-slate-200 px-4 py-3 text-sm">
       {% for p in t.players %}<li class="flex items-center gap-2"><span class="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold {{ 'bg-sky-100 text-sky-800' if p.gender == 'M' else 'bg-rose-100 text-rose-800' }}">{{ p.gender }}</span>{{ p.name }}</li>{% endfor %}

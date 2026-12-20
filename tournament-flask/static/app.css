@@ -50,7 +50,15 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* Fold-away panels on the admin event page: shown by a #link (CSS :target works
    without JavaScript; app.js adds .open instead so the page doesn't jump). */
-[data-panel]:not(:target):not(.open) { display: none; }
+[data-panel]:not(:target):not(.open), [data-panel].shut { display: none; }
+
+/* Open/close motion. app.js animates the height of <details> and fold-away panels;
+   chevrons turn with them. data-closing is set while a <details> is folding shut. */
+[class*="group-open"][class*="rotate-180"] { transition: transform 220ms cubic-bezier(.2,.7,.2,1); }
+details[data-closing] > summary [class*="rotate-180"] { transform: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  [class*="group-open"][class*="rotate-180"], .week-head, .week-title, .week-chev { transition: none !important; }
+}
 
 /* Bracket layouts (templates/_bracket.html). html[data-bv] is set in <head> (base.html):
    "rounds" = one round at a time (phones), "full" = every round side by side.
@@ -100,3 +108,19 @@ html:not([data-bv="rounds"]) .bv-rr-head { pointer-events: none; }
 }
 html.dark .league-hero { box-shadow: inset 0 0 0 1px rgb(169 199 238 / .18); }
 .tie-card summary { cursor: pointer; }
+
+/* Schedule week headers: a plain row when folded, a tinted bar with a navy edge when open. */
+.week-head { background-color: rgb(var(--surface)); box-shadow: inset 0 0 0 1px rgb(var(--s200)); transition: background-color 200ms ease, box-shadow 200ms ease; }
+.week-head:hover { background-color: rgb(var(--s100)); }
+.week-head:focus-visible { outline: 2px solid #2a5a94; outline-offset: 2px; }
+.week-title { font-weight: 700; color: rgb(var(--s700)); transition: color 200ms ease; }
+.week-date { color: rgb(var(--s500)); }
+.week-chev { color: rgb(var(--s500)); background-color: rgb(var(--s100)); transition: background-color 200ms ease, color 200ms ease; }
+details[open]:not([data-closing]) > .week-head { background-color: #e3ecf7; box-shadow: inset 4px 0 0 #13365E, inset 0 0 0 1px #b9cde6; }
+details[open]:not([data-closing]) > .week-head .week-title { font-weight: 900; color: #13365E; }
+details[open]:not([data-closing]) > .week-head .week-date { color: #3b5f8a; }
+details[open]:not([data-closing]) > .week-head .week-chev { background-color: #13365E; color: #F8F8F8; }
+html.dark details[open]:not([data-closing]) > .week-head { background-color: #1b3d68; box-shadow: inset 4px 0 0 #a9c7ee, inset 0 0 0 1px #2f5a8e; }
+html.dark details[open]:not([data-closing]) > .week-head .week-title { color: #f1f5f9; }
+html.dark details[open]:not([data-closing]) > .week-head .week-date { color: #a9c7ee; }
+html.dark details[open]:not([data-closing]) > .week-head .week-chev { background-color: #a9c7ee; color: #0f2a4a; }

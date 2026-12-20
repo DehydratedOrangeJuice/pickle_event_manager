@@ -44,26 +44,106 @@ document.addEventListener('change', function (e) {
   if (qr) qr.hidden = e.target.value !== 'bank_transfer';
 });
 
+// Open/close motion for <details> and fold-away panels. Only the height (and fade)
+// is animated, with the Web Animations API, so nothing runs while idle. Without
+// JavaScript, or with reduced motion, things still open and close, just instantly.
+var motion = (function () {
+  var reduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var EASE = 'cubic-bezier(.2,.7,.2,1)';
+  function on() { return !(reduce && reduce.matches) && typeof Element.prototype.animate === 'function'; }
+  function px(v) { return v + 'px'; }
+
+  // Animate el between two keyframes; done() runs only if it isn't interrupted.
+  function run(el, from, to, done) {
+    if (el._anim) el._anim.cancel();
+    var dist = Math.abs(parseFloat(to.height) - parseFloat(from.height)) || 0;
+    el.style.overflow = 'hidden';
+    var a = el.animate([from, to], { duration: Math.round(Math.max(160, Math.min(320, 140 + dist * 0.25))), easing: EASE });
+    el._anim = a;
+    a.onfinish = function () {
+      if (el._anim !== a) return;
+      el._anim = null; el.style.overflow = '';
+      if (done) done();
+    };
+    a.oncancel = function () { if (el._anim === a) { el._anim = null; el.style.overflow = ''; } };
+  }
+
+  // <details>: open or close with a height animation instead of a jump.
+  document.addEventListener('click', function (e) {
+    var s = e.target.closest('summary');
+    if (!s || e.defaultPrevented || e.button !== 0) return;
+    var d = s.parentElement;
+    if (!d || d.tagName !== 'DETAILS' || d.querySelector('summary') !== s || !on()) return;
+    var inner = e.target.closest('a, button, input, select, textarea, label');
+    if (inner && s.contains(inner)) return;  // a link or field inside the summary keeps its own click
+    e.preventDefault();
+    var opening = d.hasAttribute('data-closing') || !d.open;
+    var start = d.getBoundingClientRect().height;
+    if (d._anim) d._anim.cancel();
+    d.removeAttribute('data-closing');
+    var end;
+    if (opening) {
+      d.open = true;
+      end = d.getBoundingClientRect().height;
+      run(d, { height: px(start) }, { height: px(end) });
+    } else {
+      d.open = false;
+      end = d.getBoundingClientRect().height;
+      d.open = true;
+      d.setAttribute('data-closing', '');
+      run(d, { height: px(start) }, { height: px(end) }, function () {
+        d.removeAttribute('data-closing');
+        d.open = false;
+      });
+    }
+  });
+
+  // Fold-away panels: measure the open box, then grow it from nothing (or shrink it to nothing).
+  var BOX = ['height', 'paddingTop', 'paddingBottom', 'marginTop', 'marginBottom'];
+  function box(el) {
+    var cs = getComputedStyle(el), k = {};
+    k.height = px(el.getBoundingClientRect().height);
+    BOX.slice(1).forEach(function (p) { k[p] = cs[p]; });
+    k.opacity = 1;
+    return k;
+  }
+  var NONE = { height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', opacity: 0 };
+  function panelShown(el) { return getComputedStyle(el).display !== 'none' && !el.hasAttribute('data-closing'); }
+  function panelOpen(el) {
+    var mid = el._anim ? box(el) : null;
+    if (el._anim) el._anim.cancel();
+    el.removeAttribute('data-closing');
+    el.classList.remove('shut'); el.classList.add('open');
+    if (on()) run(el, mid || NONE, box(el));
+  }
+  function panelClose(el) {
+    var finish = function () { el.removeAttribute('data-closing'); el.classList.remove('open'); el.classList.add('shut'); };
+    if (!on()) { finish(); return; }
+    var from = box(el);
+    el.setAttribute('data-closing', '');
+    run(el, from, NONE, finish);
+  }
+  return { panelOpen: panelOpen, panelClose: panelClose, panelShown: panelShown };
+})();
+
 // Fold-away panels: a link to "#id" of a [data-panel] opens it, [data-close] closes its panel.
 document.addEventListener('click', function (e) {
   var a = e.target.closest('a[href^="#"]');
   if (!a) return;
   if (a.hasAttribute('data-close')) {
     var open = a.closest('[data-panel]');
-    if (open) { e.preventDefault(); open.classList.remove('open'); }
+    if (open) { e.preventDefault(); motion.panelClose(open); }
     return;
   }
   var el = document.getElementById(a.getAttribute('href').slice(1));
   if (!el || !el.hasAttribute('data-panel')) return;
   e.preventDefault();
-  var show = !el.classList.contains('open');
-  el.classList.toggle('open', show);
-  if (show) {
-    var r = el.getBoundingClientRect();
-    if (r.top < 0 || r.top > window.innerHeight - 80) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    var first = el.querySelector('input:not([type=hidden]), select, textarea');
-    if (first) first.focus({ preventScroll: true });
-  }
+  if (motion.panelShown(el)) { motion.panelClose(el); return; }
+  motion.panelOpen(el);
+  var r = el.getBoundingClientRect();
+  if (r.top < 0 || r.top > window.innerHeight - 80) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  var first = el.querySelector('input:not([type=hidden]), select, textarea');
+  if (first) first.focus({ preventScroll: true });
 });
 
 // Brackets: "By round" / "Full bracket" switch, round tabs and the swipe hints

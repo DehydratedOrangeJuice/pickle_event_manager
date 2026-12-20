@@ -51,7 +51,7 @@
 {% macro tie_card(t, teams, lineups=none) -%}
 {% set A, B = teams.get(t.a), teams.get(t.b) %}
 {% set s = t.summary %}
-<details class="tie-card group rounded-2xl bg-surface shadow-sm ring-1 ring-slate-200 open:ring-court-600">
+<details class="tie-card group/tie rounded-2xl bg-surface shadow-sm ring-1 ring-slate-200 open:ring-court-600">
   <summary class="block p-3 sm:p-4">
     <div class="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-slate-500">
       <span>Court {{ t.court }}{% if t.stage != 'regular' %} · <span class="text-court-700">{{ lg.STAGES[t.stage] }}</span>{% endif %}</span>
@@ -68,7 +68,7 @@
       {% endif %}
     </div>
     {% endfor %}
-    <div class="mt-2 flex items-center justify-center text-slate-400 group-open:rotate-180" aria-hidden="true">
+    <div class="mt-2 flex items-center justify-center text-slate-400 group-open/tie:rotate-180" aria-hidden="true">
       <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
     </div>
   </summary>
