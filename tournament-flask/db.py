@@ -9,6 +9,7 @@ from sqlalchemy import (create_engine, MetaData, Table, Column, Index, Integer, 
                         inspect, text)
 
 import brackets as bk
+import league as lg
 import validate
 
 DEFAULT_HOLD_HOURS = 24
@@ -708,3 +709,480 @@ def clear_result(division_id, match_id):
         m["winner"] = m["score"] = None
         _resolve_and_save(c, ms, seeds)
     return None
+
+# ---- leagues (league.py holds the rules) ----
+# A league is separate from events: its own teams with rosters, a fixed 8 week schedule of
+# ties (4 games each), standings and week 8 playoffs. New tables only; nothing above changes.
+GENDERS = ("M", "F")
+LEAGUE_DEFAULTS = {"roster_min": 6, "roster_max": 10, "min_men": 3, "min_women": 3,
+                   "checkin_time": "6:00 PM", "round1_time": "6:30 PM", "round2_time": "8:15 PM"}
+leagues = Table("leagues", meta,
+    Column("id", Integer, primary_key=True),
+    Column("name", String(200), nullable=False),
+    Column("start_date", String(10)),                 # week 1 game night, YYYY-MM-DD
+    Column("venue", String(200)),
+    Column("checkin_time", String(20)), Column("round1_time", String(20)),
+    Column("round2_time", String(20)),                # shown only, e.g. "6:30 PM"
+    Column("roster_min", Integer), Column("roster_max", Integer),
+    Column("min_men", Integer), Column("min_women", Integer),
+    Column("fee", Integer),                           # per team, display only
+    Column("fee_note", Text),                         # e.g. how the fee is split
+    Column("prizes", Text),                           # one per line, shown on the league page
+    Column("organizer", String(200)), Column("organizer_contact", Text),
+    Column("is_public", Integer, default=0),          # shown on /league
+    Column("deciders", Text),                         # team ids in deciding-game order, "4,7"
+    Column("created_at", DateTime))
+league_teams = Table("league_teams", meta,
+    Column("id", Integer, primary_key=True),
+    Column("league_id", ForeignKey("leagues.id"), nullable=False),
+    Column("num", Integer, nullable=False),           # team number 1-8 in the schedule
+    Column("name", String(100), nullable=False),
+    Column("contact_name", String(200)),              # captain; admin only, never public
+    Column("contact_email", String(254)), Column("contact_phone", String(50)),
+    Column("paid1", Integer, default=0), Column("paid2", Integer, default=0),  # fee instalments
+    Column("note", Text),
+    Index("ux_league_teams_num", "league_id", "num", unique=True))
+league_players = Table("league_players", meta,
+    Column("id", Integer, primary_key=True),
+    Column("team_id", ForeignKey("league_teams.id"), nullable=False),
+    Column("name", String(100), nullable=False),
+    Column("gender", String(1), nullable=False),      # M | F
+    Index("ix_league_players_team", "team_id"))
+_GAME_COLS = [f"{g.lower()}_{s}" for g in lg.GAMES for s in ("a", "b")]
+league_ties = Table("league_ties", meta,
+    Column("id", Integer, primary_key=True),
+    Column("league_id", ForeignKey("leagues.id"), nullable=False),
+    Column("week", Integer, nullable=False), Column("round", Integer, nullable=False),
+    Column("court", Integer, nullable=False),
+    Column("stage", String(20), nullable=False),      # league.STAGES
+    Column("team_a", Integer), Column("team_b", Integer),  # league_teams.id; playoff round 2 fills in
+    *[Column(name, Integer) for name in _GAME_COLS],  # points per game, None = not played yet
+    Column("decider", Integer),                       # team that won a deciding game (playoffs)
+    Index("ux_league_ties_slot", "league_id", "week", "round", "court", unique=True))
+league_deductions = Table("league_deductions", meta,
+    Column("id", Integer, primary_key=True),
+    Column("league_id", ForeignKey("leagues.id"), nullable=False),
+    Column("team_id", Integer, nullable=False),
+    Column("week", Integer, nullable=False),
+    Column("points", Integer, nullable=False),
+    Column("note", String(200)))
+
+LEAGUE_FIELDS = ("name", "start_date", "venue", "checkin_time", "round1_time", "round2_time",
+                 "roster_min", "roster_max", "min_men", "min_women", "fee", "fee_note", "prizes",
+                 "organizer", "organizer_contact", "is_public")
+
+def add_league(name, **vals):
+    """Returns the new league's id. Values are checked by forms.league_form."""
+    vals = {k: v for k, v in vals.items() if k in LEAGUE_FIELDS}
+    for k, v in LEAGUE_DEFAULTS.items():
+        vals.setdefault(k, v)
+    with engine().begin() as c:
+        return c.execute(insert(leagues).values(name=name, created_at=now(), **vals)
+                         ).inserted_primary_key[0]
+
+def get_league(league_id):
+    with engine().connect() as c:
+        return _row(c, leagues, league_id)
+
+def set_league(league_id, **vals):
+    vals = {k: v for k, v in vals.items() if k in LEAGUE_FIELDS}
+    with engine().begin() as c:
+        c.execute(update(leagues).where(leagues.c.id == league_id).values(**vals))
+
+def list_leagues(public_only=False):
+    q = select(leagues).order_by(leagues.c.id.desc())
+    if public_only:
+        q = q.where(leagues.c.is_public == 1)
+    with engine().connect() as c:
+        return [dict(r) for r in c.execute(q).mappings()]
+
+def delete_league(league_id):
+    """Delete a league with its teams, players, schedule and deductions."""
+    with engine().begin() as c:
+        team_ids = select(league_teams.c.id).where(league_teams.c.league_id == league_id)
+        c.execute(delete(league_players).where(league_players.c.team_id.in_(team_ids)))
+        for t in (league_ties, league_deductions, league_teams):
+            c.execute(delete(t).where(t.c.league_id == league_id))
+        c.execute(delete(leagues).where(leagues.c.id == league_id))
+
+def _lock_league(c, league_id):
+    """The league row, locked until the transaction ends (Postgres), so two admins saving at
+    once take turns."""
+    r = c.execute(select(leagues).where(leagues.c.id == league_id).with_for_update()
+                  ).mappings().first()
+    return dict(r) if r else None
+
+def _has_schedule(c, league_id):
+    return c.execute(select(league_ties.c.id).where(league_ties.c.league_id == league_id)
+                     .limit(1)).first() is not None
+
+def roster_problems(lg_row, players):
+    """What a roster still needs, as short sentences (empty list = fine)."""
+    out = []
+    n = len(players)
+    men = sum(p["gender"] == "M" for p in players)
+    women = n - men
+    if n < (lg_row["roster_min"] or 0):
+        out.append(f"{n} of at least {lg_row['roster_min']} players")
+    if men < (lg_row["min_men"] or 0):
+        out.append(f"{men} of at least {lg_row['min_men']} men")
+    if women < (lg_row["min_women"] or 0):
+        out.append(f"{women} of at least {lg_row['min_women']} women")
+    return out
+
+def _team_values(name, contact_name, contact_email, contact_phone):
+    """Checked team details, or an error string."""
+    name = validate.text(name, 200)
+    if not name or not validate.has_letter_or_digit(name):
+        return "Please enter the team name."
+    if len(name) > 60:
+        return "Team names can be at most 60 characters."
+    vals = {"name": name}
+    contact_name, err = validate.person_name(contact_name)
+    if err:
+        return "Captain: " + err[0].lower() + err[1:]
+    vals["contact_name"] = contact_name or None
+    if contact_email:
+        contact_email, err = validate.email(contact_email)
+        if err:
+            return err
+    vals["contact_email"] = contact_email or None
+    if contact_phone:
+        contact_phone, err = validate.phone(contact_phone)
+        if err:
+            return err
+    vals["contact_phone"] = contact_phone or None
+    return vals
+
+def add_league_team(league_id, name, contact_name=None, contact_email=None, contact_phone=None):
+    """Returns (team id, None) or (None, error). Teams get the next free number 1-8."""
+    vals = _team_values(name, contact_name, contact_email, contact_phone)
+    if isinstance(vals, str):
+        return None, vals
+    with engine().begin() as c:
+        if not _lock_league(c, league_id):
+            return None, "League not found."
+        if _has_schedule(c, league_id):
+            return None, "The schedule is already made, so teams can't be added."
+        nums = {r[0] for r in c.execute(select(league_teams.c.num)
+                                        .where(league_teams.c.league_id == league_id))}
+        free = [n for n in range(1, lg.TEAMS + 1) if n not in nums]
+        if not free:
+            return None, f"A league has {lg.TEAMS} teams. Remove one first."
+        names = {r[0].casefold() for r in c.execute(
+            select(league_teams.c.name).where(league_teams.c.league_id == league_id))}
+        if vals["name"].casefold() in names:
+            return None, "Another team already has that name."
+        return c.execute(insert(league_teams).values(league_id=league_id, num=free[0], **vals)
+                         ).inserted_primary_key[0], None
+
+def get_league_team(team_id):
+    with engine().connect() as c:
+        return _row(c, league_teams, team_id)
+
+def set_league_team(team_id, name, contact_name=None, contact_email=None, contact_phone=None,
+                    paid1=None, paid2=None, note=None):
+    """Returns an error string or None."""
+    vals = _team_values(name, contact_name, contact_email, contact_phone)
+    if isinstance(vals, str):
+        return vals
+    if paid1 is not None:
+        vals["paid1"] = 1 if paid1 else 0
+    if paid2 is not None:
+        vals["paid2"] = 1 if paid2 else 0
+    vals["note"] = validate.text(note, 500, multiline=True) or None
+    with engine().begin() as c:
+        t = _row(c, league_teams, team_id)
+        if not t:
+            return "Team not found."
+        if c.execute(select(league_teams.c.id).where(
+                league_teams.c.league_id == t["league_id"], league_teams.c.id != team_id,
+                func.lower(league_teams.c.name) == vals["name"].lower())).first():
+            return "Another team already has that name."
+        c.execute(update(league_teams).where(league_teams.c.id == team_id).values(**vals))
+    return None
+
+def delete_league_team(team_id):
+    """Only before the schedule is made. Returns an error string or None."""
+    with engine().begin() as c:
+        t = _row(c, league_teams, team_id)
+        if not t:
+            return "Team not found."
+        _lock_league(c, t["league_id"])
+        if _has_schedule(c, t["league_id"]):
+            return "The schedule is already made, so this team can't be removed."
+        c.execute(delete(league_players).where(league_players.c.team_id == team_id))
+        c.execute(delete(league_teams).where(league_teams.c.id == team_id))
+    return None
+
+def set_team_numbers(league_id, order):
+    """Renumber the teams: `order` is team ids, team 1 first. Before the schedule only."""
+    with engine().begin() as c:
+        if not _lock_league(c, league_id):
+            return "League not found."
+        if _has_schedule(c, league_id):
+            return "The schedule is already made, so team numbers are fixed."
+        ids = [r[0] for r in c.execute(select(league_teams.c.id)
+                                       .where(league_teams.c.league_id == league_id))]
+        if sorted(order) != sorted(ids):
+            return "Give every team of this league a number once."
+        for i, tid in enumerate(order):  # two steps, so the unique index never sees a clash
+            c.execute(update(league_teams).where(league_teams.c.id == tid).values(num=100 + i))
+        for i, tid in enumerate(order, start=1):
+            c.execute(update(league_teams).where(league_teams.c.id == tid).values(num=i))
+    return None
+
+def add_league_player(team_id, name, gender):
+    """Returns (player id, None) or (None, error). The roster maximum applies."""
+    name, err = validate.person_name(name)
+    if err or not name:
+        return None, err or "Please enter the player's name."
+    if gender not in GENDERS:
+        return None, "Choose M or F."
+    with engine().begin() as c:
+        t = _row(c, league_teams, team_id)
+        if not t:
+            return None, "Team not found."
+        lgr = _lock_league(c, t["league_id"])
+        names = [r[0] for r in c.execute(select(league_players.c.name)
+                                         .where(league_players.c.team_id == team_id))]
+        if name.casefold() in {n.casefold() for n in names}:
+            return None, "This player is already on the team."
+        if lgr["roster_max"] and len(names) >= lgr["roster_max"]:
+            return None, f"A roster has at most {lgr['roster_max']} players."
+        return c.execute(insert(league_players).values(team_id=team_id, name=name, gender=gender)
+                         ).inserted_primary_key[0], None
+
+def delete_league_player(player_id):
+    with engine().begin() as c:
+        c.execute(delete(league_players).where(league_players.c.id == player_id))
+
+def league_teams_of(league_id):
+    """Teams in number order, each with `players` (name order) and `problems`."""
+    with engine().connect() as c:
+        lgr = _row(c, leagues, league_id)
+        teams = [dict(r) for r in c.execute(select(league_teams).where(
+            league_teams.c.league_id == league_id).order_by(league_teams.c.num)).mappings()]
+        ids = [t["id"] for t in teams]
+        players = {}
+        if ids:
+            for p in c.execute(select(league_players).where(league_players.c.team_id.in_(ids))
+                               .order_by(league_players.c.gender, league_players.c.name)).mappings():
+                players.setdefault(p["team_id"], []).append(dict(p))
+        for t in teams:
+            t["players"] = players.get(t["id"], [])
+            t["problems"] = roster_problems(lgr, t["players"]) if lgr else []
+        return teams
+
+# -- schedule and scores
+
+def _tie_dict(r):
+    t = dict(r)
+    t["a"], t["b"] = t["team_a"], t["team_b"]
+    t["games"] = [None if t[f"{g.lower()}_a"] is None else (t[f"{g.lower()}_a"], t[f"{g.lower()}_b"])
+                  for g in lg.GAMES]
+    t["summary"] = lg.tie_summary(t["games"])
+    t["winner"] = lg.tie_winner(t)
+    return t
+
+def _ties(c, league_id):
+    return [_tie_dict(r) for r in c.execute(select(league_ties).where(
+        league_ties.c.league_id == league_id).order_by(
+        league_ties.c.week, league_ties.c.round, league_ties.c.court)).mappings()]
+
+def make_league_schedule(league_id, shuffle=False):
+    """Weeks 1-7 from the 8 teams (by team number; `shuffle` draws the numbers first).
+    Returns an error string or None."""
+    with engine().begin() as c:
+        if not _lock_league(c, league_id):
+            return "League not found."
+        if _has_schedule(c, league_id):
+            return "This league already has a schedule."
+        teams = [r[0] for r in c.execute(select(league_teams.c.id).where(
+            league_teams.c.league_id == league_id).order_by(league_teams.c.num))]
+        if len(teams) != lg.TEAMS:
+            return f"The schedule needs {lg.TEAMS} teams; this league has {len(teams)}."
+        if shuffle:
+            random.SystemRandom().shuffle(teams)
+            for i, tid in enumerate(teams):
+                c.execute(update(league_teams).where(league_teams.c.id == tid).values(num=100 + i))
+            for i, tid in enumerate(teams, start=1):
+                c.execute(update(league_teams).where(league_teams.c.id == tid).values(num=i))
+        for t in lg.regular_schedule():
+            c.execute(insert(league_ties).values(
+                league_id=league_id, week=t["week"], round=t["round"], court=t["court"],
+                stage="regular", team_a=teams[t["a"] - 1], team_b=teams[t["b"] - 1]))
+    return None
+
+def delete_league_schedule(league_id):
+    """Remove the whole schedule, playoffs included. Refused once any score is in."""
+    with engine().begin() as c:
+        _lock_league(c, league_id)
+        if any(t["summary"]["played"] for t in _ties(c, league_id)):
+            return "Scores are already in. Clear them first to remake the schedule."
+        c.execute(delete(league_ties).where(league_ties.c.league_id == league_id))
+    return None
+
+def _deductions(c, league_id):
+    return [dict(r) for r in c.execute(select(league_deductions).where(
+        league_deductions.c.league_id == league_id).order_by(
+        league_deductions.c.week, league_deductions.c.id)).mappings()]
+
+def _standings(c, lgr, teams, ties):
+    ded = {}
+    for d in _deductions(c, lgr["id"]):
+        ded[d["team_id"]] = ded.get(d["team_id"], 0) + d["points"]
+    deciders = [int(x) for x in (lgr.get("deciders") or "").split(",") if x.strip().isdigit()]
+    return lg.standings([t["id"] for t in teams], ties, ded, deciders)
+
+def league_overview(league_id):
+    """Everything the league pages need: league, teams (by id), ties, standings, deductions,
+    weeks (week -> round -> ties), progress counts and final places."""
+    with engine().connect() as c:
+        lgr = _row(c, leagues, league_id)
+        if not lgr:
+            return None
+    teams = league_teams_of(league_id)
+    with engine().connect() as c:
+        ties = _ties(c, league_id)
+        rows = _standings(c, lgr, teams, ties)
+        deductions = _deductions(c, league_id)
+    weeks = {}
+    for t in ties:
+        weeks.setdefault(t["week"], {}).setdefault(t["round"], []).append(t)
+    regular = [t for t in ties if t["stage"] == "regular"]
+    r2 = [t for t in ties if t["week"] == lg.PLAYOFF_WEEK and t["round"] == 2]
+    return {"league": lgr, "teams": {t["id"]: t for t in teams}, "team_list": teams,
+            "ties": ties, "weeks": weeks, "standings": rows, "deductions": deductions,
+            "needs_decider": lg.needs_decider(rows),
+            "regular_done": sum(t["summary"]["complete"] for t in regular),
+            "regular_total": len(regular),
+            "has_playoffs": any(t["stage"] != "regular" for t in ties),
+            "places": lg.final_places(r2) if len(r2) == 4 else {}}
+
+def _refill_playoffs(c, league_id):
+    """Fill playoff round 2 teams from round 1 results."""
+    ties = _ties(c, league_id)
+    r1 = [t for t in ties if t["week"] == lg.PLAYOFF_WEEK and t["round"] == 1]
+    r2 = [t for t in ties if t["week"] == lg.PLAYOFF_WEEK and t["round"] == 2]
+    if len(r1) != 4 or len(r2) != 4:
+        return
+    for want, have in zip(lg.playoff_round2(r1), r2):
+        if (want["a"], want["b"]) != (have["team_a"], have["team_b"]):
+            c.execute(update(league_ties).where(league_ties.c.id == have["id"])
+                      .values(team_a=want["a"], team_b=want["b"]))
+
+def make_playoffs(league_id):
+    """Week 8 from the standings once every regular-season tie is complete.
+    Returns an error string or None."""
+    with engine().begin() as c:
+        lgr = _lock_league(c, league_id)
+        if not lgr:
+            return "League not found."
+        ties = _ties(c, league_id)
+        regular = [t for t in ties if t["stage"] == "regular"]
+        if not regular:
+            return "Make the schedule first."
+        if any(t["stage"] != "regular" for t in ties):
+            return "The playoffs are already set."
+        left = sum(not t["summary"]["complete"] for t in regular)
+        if left:
+            return f"{left} regular-season ties still need all four scores."
+        teams = [dict(r) for r in c.execute(select(league_teams).where(
+            league_teams.c.league_id == league_id).order_by(league_teams.c.num)).mappings()]
+        rows = _standings(c, lgr, teams, ties)
+        if lg.needs_decider(rows):
+            return "Some teams are level on every tiebreaker. Record the deciding game first."
+        r1 = lg.playoff_round1([r["team"] for r in rows])
+        for t in r1 + lg.playoff_round2(r1):
+            c.execute(insert(league_ties).values(
+                league_id=league_id, week=t["week"], round=t["round"], court=t["court"],
+                stage=t["stage"], team_a=t["a"], team_b=t["b"]))
+    return None
+
+def delete_playoffs(league_id):
+    with engine().begin() as c:
+        _lock_league(c, league_id)
+        po = [t for t in _ties(c, league_id) if t["stage"] != "regular"]
+        if any(t["summary"]["played"] for t in po):
+            return "Playoff scores are already in. Clear them first."
+        c.execute(delete(league_ties).where(league_ties.c.league_id == league_id,
+                                            league_ties.c.stage != "regular"))
+    return None
+
+def set_league_deciders(league_id, order):
+    """Record deciding games: team ids, the winner first. Only teams of this league."""
+    with engine().begin() as c:
+        if not _lock_league(c, league_id):
+            return "League not found."
+        ids = {r[0] for r in c.execute(select(league_teams.c.id)
+                                       .where(league_teams.c.league_id == league_id))}
+        if len(set(order)) != len(order) or set(order) - ids:
+            return "Pick teams of this league, once each."
+        c.execute(update(leagues).where(leagues.c.id == league_id)
+                  .values(deciders=",".join(map(str, order)) or None))
+    return None
+
+def record_tie(league_id, tie_id, games, decider=None):
+    """Save a tie's scores. `games`: four (a, b) pairs or None (not played), in league.GAMES
+    order. `decider`: the team that won a deciding game, for a playoff tie level after four
+    games. Returns an error string or None."""
+    games = list(games)
+    if len(games) != len(lg.GAMES):
+        return "A tie has four games."
+    for kind, g in zip(lg.GAMES, games):
+        if g is None:
+            continue
+        err = lg.check_game(*g)
+        if err:
+            return f"{lg.GAME_NAMES[kind]}: {err}"
+    with engine().begin() as c:
+        _lock_league(c, league_id)
+        ties = _ties(c, league_id)
+        t = next((x for x in ties if x["id"] == tie_id), None)
+        if not t:
+            return "Tie not found."
+        if t["team_a"] is None or t["team_b"] is None:
+            return "Both teams of this tie aren't known yet."
+        if t["stage"] == "regular" and any(x["stage"] != "regular" for x in ties):
+            return "The playoffs are set from these results. Remove the playoffs to change them."
+        new = dict(t, games=games, decider=decider)
+        if decider is not None:
+            if t["stage"] == "regular":
+                return "Regular-season ties have no deciding game."
+            if decider not in (t["team_a"], t["team_b"]):
+                return "Pick one of the two teams."
+            s = lg.tie_summary(games)
+            if not s["complete"] or s["winner"]:
+                new["decider"] = None  # only kept while the four games are level
+        if t["week"] == lg.PLAYOFF_WEEK and t["round"] == 1 \
+                and (lg.tie_winner(new), lg.tie_loser(new)) != (t["winner"], lg.tie_loser(t)):
+            fed = [x for x in ties if x["week"] == lg.PLAYOFF_WEEK and x["round"] == 2
+                   and x["summary"]["played"] and {x["team_a"], x["team_b"]} & {t["team_a"], t["team_b"]}]
+            if fed:
+                return "A round 2 tie fed by this one already has scores. Clear that one first."
+        vals = {"decider": new["decider"]}
+        for kind, g in zip(lg.GAMES, games):
+            vals[f"{kind.lower()}_a"], vals[f"{kind.lower()}_b"] = g if g else (None, None)
+        c.execute(update(league_ties).where(league_ties.c.id == tie_id).values(**vals))
+        _refill_playoffs(c, league_id)
+    return None
+
+def add_league_deduction(league_id, team_id, week, points=1, note=None):
+    note = validate.text(note, 200) or None
+    if not isinstance(week, int) or not 1 <= week <= lg.PLAYOFF_WEEK:
+        return "Pick a week."
+    if not isinstance(points, int) or not 1 <= points <= 10:
+        return "Points must be 1 to 10."
+    with engine().begin() as c:
+        t = _row(c, league_teams, team_id)
+        if not t or t["league_id"] != league_id:
+            return "Team not found."
+        c.execute(insert(league_deductions).values(league_id=league_id, team_id=team_id,
+                                                   week=week, points=points, note=note))
+    return None
+
+def delete_league_deduction(league_id, deduction_id):
+    with engine().begin() as c:
+        c.execute(delete(league_deductions).where(league_deductions.c.id == deduction_id,
+                                                  league_deductions.c.league_id == league_id))
