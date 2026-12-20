@@ -76,6 +76,14 @@ npm install; npm run build:css   # rebuild static/tailwind.css after adding new 
 - Organizer-added teams (2026-12-19): `POST /admin/e/<id>/registrations` calls `db.register(..., by_admin=True, paid=..., note=...)`. It skips the open/closed check and the per-contact pending limit, keeps the cap and the doubles partner rule, and can confirm the team straight away.
 - `templates/`: Jinja + Tailwind. `_bracket.html` draws a bracket for both the public and admin pages. `_macros.html` holds the status badge, CSRF field and button/input classes (import `with context`).
 
+## League (2026-12-20)
+- A separate section for the Pikol League (product rules: `../eventmanager_md_vault/Features/League play.md`). Public: `/league` (redirects to the only public league), `/league/<id>` (podium, leaderboard, this week, last week), `/league/<id>/schedule`, `/league/<id>/teams`, `/league/<id>/join` (team sign-up), `/league/logo/<team id>`. A league team's reference code works on `/r/<ref>` and `/status` like a registration. Admin: `/admin/leagues`, `/admin/league/<id>?tab=teams|scores|standings&week=N`. The header shows a League link only when a public league exists; admin has an Events / Leagues switch.
+- `league.py`: pure rules (no database): the 8-team matchday table (`MATCHDAYS`, `WEEK_PLAN`), court rotation, `check_game` (0 to 13, above 11 within 2, no 13-13), `tie_summary` (games, points, capped differential, bonus), `standings` (recursive head-to-head among tied teams, then capped differential, points scored, fewest allowed, recorded deciding games, team number), `needs_decider`, playoff rounds and final places.
+- `league_views.py`: the league routes, registered from `create_app`. `db.py` has the tables `leagues`, `league_teams` (status pending/confirmed/rejected/withdrawn, `ref`, `num` given when the schedule is made, contact, two paid flags), `league_players` (name, M/F), `league_ties` (8 score columns `wd_a`..`xb_b`, `decider`), `league_lineups` and `league_deductions`. Logos are assets `logo:<team id>` (same image checks as QR uploads).
+- Rules enforced in `db.py`: sign-up needs a full contact and a valid roster (league min/max, min men/women, no duplicate names), one pending team per contact per league, at most `MAX_LEAGUE_SIGNUPS` active sign-ups; at most 8 approved teams; the schedule needs exactly 8 approved teams and freezes them; scores can't change once the playoffs are set; a playoff round 1 result can't change once the round 2 tie it feeds has scores; lineups must match the game (WD two women, MD two men, mixed one of each, one mixed game per player per tie). Players who appear in a lineup can't be removed.
+- Input limits (2026-12-20 hardening): rosters 1 to `db.MAX_ROSTER` (20) players, and the sign-up forms show and read exactly `roster_max` rows (`forms.roster_rows`); the week 1 date must be a real YYYY-MM-DD between 2000 and 2100; game times must look like `6:30 PM` or `18:30` (`forms.TIME_RE`). The league tables also carry database CHECK constraints (flags 0/1, roster ranges, statuses, M/F, scores 0 to 13, weeks 1 to 8, deduction points 1 to 10) as a last line of defence; they are created with the tables, so a database made before them (Lloyd's PC preview) doesn't have them. `tests/test_league_validation.py` throws bad input at every league field.
+- Demo data (`demo.seed_league`) adds a league three weeks in, with made-up placeholder logos from `static/demo-logos/` (original drawings; don't use real team logos, they are trademarks).
+
 ## Security requirements (checklist, implement before launch)
 - [x] CSRF protection on all forms
 - [x] Spam protection on the public form (honeypot field + limit pending entries per contact phone/email)
@@ -103,7 +111,7 @@ npm install; npm run build:css   # rebuild static/tailwind.css after adding new 
 5. ~~Render deployment config~~ (`render.yaml`, 2026-12-20). First deploy pending.
 6. ~~Brackets, optional per division: single elimination, double elimination (2026-12-19), round robin, double round robin, per-game scores (2026-12-20)~~
 7. Later: email the reference code to the team contact (needs a mail service; ask first)
-8. Stretch: league play (teams with a min/max player count, schedule, results, standings); per-event admins
+8. ~~League play~~ (2026-12-20). Stretch: per-event admins
 
 ## Reference
 `../pikol-registration/` (Streamlit v1, not in this upload) is only a reference for behavior. `db.py` is carried over from it.

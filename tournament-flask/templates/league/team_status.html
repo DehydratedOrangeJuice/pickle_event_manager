@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_macros.html" import card_cls with context %}
+{% from "_contacts.html" import contact_buttons %}
+{% block title %}{{ t.ref }} · {{ lgr.name }}{% endblock %}
+{% block content %}
+{% if just_registered %}
+<div class="rounded-2xl bg-court-50 p-5 ring-1 ring-court-100" role="status">
+  <p class="text-lg font-extrabold">Thanks! {{ t.name }} is signed up.</p>
+  <p class="mt-1 text-sm">Save your reference code. The organizers will review the team and let you know.</p>
+</div>
+{% endif %}
+<section class="mt-4 {{ card_cls() }}">
+  <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ lgr.name }}</p>
+  <h1 class="mt-1 text-2xl font-extrabold tracking-tight">{{ t.name }}</h1>
+  <p class="mt-3 text-sm text-slate-600">Reference code</p>
+  <p class="font-mono text-2xl font-bold tracking-wider">{{ t.ref }}</p>
+  {% set styles = {'pending': 'bg-amber-100 text-amber-800', 'confirmed': 'bg-court-100 text-court-800',
+                   'rejected': 'bg-red-100 text-red-800', 'withdrawn': 'bg-slate-200 text-slate-700'} %}
+  <p class="mt-3"><span class="inline-block rounded-full px-3 py-1 text-sm font-semibold {{ styles[t.status] }}">{{ team_status_labels[t.status] }}</span></p>
+  {% if t.status == 'pending' %}
+  <div class="mt-4 rounded-xl bg-amber-50 p-4 ring-1 ring-amber-200">
+    <p class="font-bold text-amber-900">Next step: contact the organizer to confirm your slot and finalize payment details.</p>
+    {% if lgr.fee %}<p class="mt-1 text-sm">Team fee: <strong>{{ lgr.fee | peso }}</strong>{% if lgr.fee_note %} ({{ lgr.fee_note | trim | trim('.') }}){% endif %}. Pay the organizers directly; this site doesn't take payments.</p>{% endif %}
+  </div>
+  {% endif %}
+  {% if lgr.organizer or lgr.organizer_contact %}
+  <div class="mt-4 rounded-2xl bg-court-700 p-4 text-paper shadow">
+    <p class="text-xs font-bold uppercase tracking-widest text-ball">Contact the organizer</p>
+    <div class="mt-2 flex items-center gap-3">
+      <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-paper text-base font-extrabold text-court-900" aria-hidden="true">{{ (lgr.organizer or 'O')[:1] | upper }}</span>
+      <span class="text-xl font-extrabold leading-tight tracking-tight">{{ lgr.organizer or 'The organizers' }}</span>
+    </div>
+    {% if lgr.organizer_contact %}<div class="mt-3 rounded-xl bg-paper p-2">{{ contact_buttons(lgr.organizer_contact) }}</div>{% endif %}
+    <p class="mt-2 text-xs text-court-100">Mention your reference code <span class="font-mono font-bold text-paper">{{ t.ref }}</span>.</p>
+  </div>
+  {% endif %}
+  <h2 class="mt-5 text-sm font-bold uppercase tracking-wide text-slate-500">Roster ({{ players | length }})</h2>
+  <ul class="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+    {% for p in players %}<li>{{ p.name }} <span class="text-xs text-slate-500">{{ p.gender }}</span></li>{% endfor %}
+  </ul>
+  <p class="mt-4 text-sm text-slate-600">Team contact: {{ t.contact_name }}</p>
+
+  {% if lgr.is_public %}<a href="{{ url_for('league_home', league_id=lgr.id) }}" class="mt-4 inline-block text-sm font-semibold text-court-700 underline">League page</a>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% from "league/_league.html" import team_badge, league_header, tie_card, round_header with context %}
+{% block title %}{{ lgr.name }} · Pikol League{% endblock %}
+{% block content %}
+{{ league_header(lgr, ov, tab) }}
+
+{% if ov.weeks %}
+{# ---------------- Season running: leaderboard first ---------------- #}
+{% if ov.places %}
+<section class="mt-5 rounded-2xl bg-surface p-5 text-center shadow-sm ring-1 ring-slate-200">
+  <p class="text-xs font-bold uppercase tracking-widest text-slate-500">Champions</p>
+  <div class="mt-3 flex justify-center">{{ team_badge(ov.teams[ov.places[1]], 'lg') }}</div>
+  <p class="mt-2 text-2xl font-extrabold tracking-tight">{{ ov.teams[ov.places[1]].name }}</p>
+  <p class="mt-1 text-sm text-slate-600">Runner-up {{ ov.teams[ov.places[2]].name }}{% if ov.places.get(3) %} · Third {{ ov.teams[ov.places[3]].name }}{% endif %}</p>
+</section>
+{% endif %}
+
+{% if ov.regular_done and not ov.places %}
+{# Podium: 2nd, 1st, 3rd #}
+{% set top = ov.standings[:3] %}
+<section class="mt-5 grid grid-cols-3 items-end gap-2 text-center" aria-label="Top three">
+  {% for r in [top[1], top[0], top[2]] %}
+  {% set t = ov.teams[r.team] %}
+  {% set first = r.rank == 1 %}
+  <div class="flex flex-col items-center">
+    {{ team_badge(t, 'xl' if first else 'lg') }}
+    <p class="mt-2 line-clamp-2 text-sm font-extrabold leading-tight">{{ t.name }}</p>
+    <div class="mt-2 w-full rounded-t-xl {{ 'league-hero h-28 text-paper' if first else 'h-20 bg-surface ring-1 ring-slate-200' }} flex flex-col items-center justify-center">
+      <span class="mb-1 flex h-6 w-6 items-center justify-center rounded-full text-xs font-extrabold {{ {1: 'bg-amber-400 text-amber-950', 2: 'bg-slate-300 text-slate-800', 3: 'bg-orange-300 text-orange-950'}[r.rank] }}">{{ r.rank }}</span>
+      <span class="text-2xl font-extrabold tabular-nums">{{ r.points }}</span>
+      <span class="text-[10px] font-bold uppercase tracking-wide {{ 'text-court-100' if first else 'text-slate-500' }}">pts</span>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="mt-5">
+  <div class="flex items-end justify-between gap-2">
+    <h2 class="text-xl font-extrabold tracking-tight">Leaderboard</h2>
+    <p class="text-xs text-slate-500">{{ ov.regular_done }} of {{ ov.regular_total }} ties played</p>
+  </div>
+  <ol class="mt-3 overflow-hidden rounded-2xl bg-surface shadow-sm ring-1 ring-slate-200">
+    {% for r in ov.standings %}
+    {% set t = ov.teams[r.team] %}
+    {% set medal = {1: 'bg-amber-400 text-amber-950', 2: 'bg-slate-300 text-slate-800', 3: 'bg-orange-300 text-orange-950'}.get(r.rank) %}
+    <li class="{{ 'border-t border-slate-200' if not loop.first }}">
+      {% if r.rank == 5 %}
+      <div class="border-b border-dashed border-slate-300 bg-slate-50 px-4 py-1.5 text-center text-[11px] font-bold uppercase tracking-wide text-slate-500">Top 4 play for the title in week 8</div>
+      {% endif %}
+      <details class="group">
+        <summary class="flex items-center gap-3 px-3 py-3 hover:bg-court-50 sm:px-4">
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-extrabold tabular-nums {{ medal or 'text-slate-500' }}">{{ r.rank }}</span>
+          {{ team_badge(t, 'row') }}
+          <span class="min-w-0 flex-1">
+            <span class="block truncate font-bold">{{ t.name }}</span>
+            <span class="block text-xs text-slate-500">{{ r.won }}W {{ r.lost }}L{% if r.drawn %} {{ r.drawn }}D{% endif %} · games {{ r.games_won }}–{{ r.games_lost }}{% if r.deducted %} · <span class="text-red-700">−{{ r.deducted }} pt</span>{% endif %}</span>
+          </span>
+          <span class="text-right">
+            <span class="block text-2xl font-extrabold leading-none tabular-nums">{{ r.points }}</span>
+            <span class="block text-[10px] font-bold uppercase tracking-wide text-slate-500">pts</span>
+          </span>
+        </summary>
+        <dl class="grid grid-cols-4 gap-2 bg-slate-50 px-4 py-3 text-center text-xs">
+          <div><dt class="text-slate-500">Ties</dt><dd class="font-bold">{{ r.played }}</dd></div>
+          <div><dt class="text-slate-500">+/− <span class="sr-only">capped</span></dt><dd class="font-bold">{{ '%+d' % r.diff }}</dd></div>
+          <div><dt class="text-slate-500">Scored</dt><dd class="font-bold">{{ r.pf }}</dd></div>
+          <div><dt class="text-slate-500">Allowed</dt><dd class="font-bold">{{ r.pa }}</dd></div>
+          {% if r.tiebreak %}<p class="col-span-4 text-slate-500">Ahead of the next team on {{ r.tiebreak | lower }}.</p>{% endif %}
+        </dl>
+      </details>
+    </li>
+    {% endfor %}
+  </ol>
+  <p class="mt-2 text-xs text-slate-500">1 point per game won, +1 for winning the tie. Tap a team for more.</p>
+</section>
+
+{% set week = ov.week %}
+<section class="mt-6">
+  <div class="flex items-end justify-between gap-2">
+    <h2 class="text-xl font-extrabold tracking-tight">{{ 'Playoffs' if week == lg.PLAYOFF_WEEK else 'Week ' ~ week }}</h2>
+    <a href="{{ url_for('league_schedule', league_id=lgr.id) }}#week-{{ week }}" class="text-sm font-semibold text-court-700 underline-offset-2 hover:underline">Full schedule</a>
+  </div>
+  {% for rnd, ties in ov.weeks[week].items() %}
+  {{ round_header(rnd, lgr['round' ~ rnd ~ '_time'], first=loop.first) }}
+  <div class="mt-2 grid gap-2 sm:grid-cols-2">
+    {% for t in ties %}{{ tie_card(t, ov.teams) }}{% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% set last = week - 1 %}
+{% if last >= 1 and last in ov.weeks and not (ov.weeks[week].values() | sum(start=[]) | selectattr('summary.played') | list) %}
+<section class="mt-6">
+  <h2 class="text-xl font-extrabold tracking-tight">Last week's results</h2>
+  {% for rnd, ties in ov.weeks[last].items() %}
+  {{ round_header(rnd, prefix='Week ' ~ last, first=loop.first) }}
+  <div class="mt-2 grid gap-2 sm:grid-cols-2">{% for t in ties %}{{ tie_card(t, ov.teams) }}{% endfor %}</div>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% else %}
+{# ---------------- Before the season: who's in, how to join ---------------- #}
+<section class="mt-5 rounded-2xl bg-surface p-5 shadow-sm ring-1 ring-slate-200">
+  <h2 class="text-xl font-extrabold tracking-tight">Teams</h2>
+  <p class="mt-1 text-sm text-slate-600">{{ ov.team_list | length }} of {{ lg.TEAMS }} spots filled.</p>
+  <div class="mt-3 h-2 overflow-hidden rounded-full bg-slate-200"><div class="h-full rounded-full bg-court-600" style="width: {{ (100 * (ov.team_list | length) / lg.TEAMS) | round | int }}%"></div></div>
+  {% if ov.team_list %}
+  <ul class="mt-4 grid gap-2 sm:grid-cols-2">
+    {% for t in ov.team_list %}
+    <li class="flex items-center gap-3 rounded-xl bg-slate-50 px-3 py-2">{{ team_badge(t) }}<span class="font-bold">{{ t.name }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if lgr.is_open %}<a href="{{ url_for('league_join', league_id=lgr.id) }}" class="mt-4 inline-flex rounded-lg bg-court-700 px-4 py-2.5 text-sm font-semibold text-paper hover:bg-court-800">Sign up a team</a>{% endif %}
+</section>
+{% endif %}
+
+{% include "league/_about.html" %}
+{% endblock %}

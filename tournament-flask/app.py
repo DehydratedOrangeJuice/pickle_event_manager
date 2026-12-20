@@ -21,6 +21,7 @@ import brackets as bk
 import contacts
 import db
 import forms
+import league_views
 import security as sec
 import validate
 from dates import date_block
@@ -125,6 +126,7 @@ def create_app(test_config=None):
     _register_helpers(app)
     _register_public_routes(app)
     _register_admin_routes(app)
+    league_views.register(app, admin_required, register_limiter)
     _register_cli(app)
     return app
 
@@ -345,6 +347,15 @@ def _register_public_routes(app):
             abort(429, "Too many look-ups. Please wait a few minutes.")
         lookup_limiter.hit(sec.client_ip())
         r = db.get_by_ref(ref)
+        if not r:
+            t = db.get_league_team_by_ref(ref)
+            if t and (t["league"]["is_public"] or _is_admin()):
+                just_registered = session.pop("new_ref", None) == t["ref"]
+                # Names and status only; never the contact's email or phone.
+                public = {k: t[k] for k in ("ref", "name", "status", "contact_name", "league_id")}
+                return render_template("league/team_status.html", t=public, lgr=t["league"],
+                                       players=[{k: p[k] for k in ("name", "gender")} for p in t["players"]],
+                                       just_registered=just_registered)
         if not r:
             abort(404, "We couldn't find that reference code. Check it and try again.")
         just_registered = session.pop("new_ref", None) == r["ref"]

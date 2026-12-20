@@ -1,7 +1,11 @@
 """Reading and checking what the forms send. Each checker returns (values, None) or (None, message)."""
+import re
+from datetime import date
+
 from flask import flash, request
 
 import brackets as bk
+import league as lg
 import contacts
 import db
 import security as sec
@@ -59,9 +63,9 @@ def has_upload():
     return bool(f and f.filename)
 
 
-def read_image_upload():
-    """The uploaded `qr` file's bytes if it is a real PNG/JPEG/GIF/WebP under 2 MB, else None."""
-    f = request.files.get("qr")
+def read_image_upload(field="qr"):
+    """The uploaded file's bytes if it is a real PNG/JPEG/GIF/WebP under 2 MB, else None."""
+    f = request.files.get(field)
     if not f or not f.filename:
         flash("Choose an image file first.", "error")
         return None
@@ -93,3 +97,103 @@ def match_score(f):
             return None, f"Game {g}: scores are whole numbers from 0 to {bk.MAX_POINTS}."
         games.append((pa, pb))
     return games, None
+
+
+def league_form(f):
+    """Validate the league settings form. Returns (values, None) or (None, error message)."""
+    vals = {
+        "name": clean(f.get("name")),
+        "start_date": clean(f.get("start_date"), 10) or None,
+        "venue": clean(f.get("venue")) or None,
+        "checkin_time": clean(f.get("checkin_time"), 20) or None,
+        "round1_time": clean(f.get("round1_time"), 20) or None,
+        "round2_time": clean(f.get("round2_time"), 20) or None,
+        "roster_min": to_int(f.get("roster_min"), None, 1, MAX_ROSTER),
+        "roster_max": to_int(f.get("roster_max"), None, 1, MAX_ROSTER),
+        "min_men": to_int(f.get("min_men"), None, 0, MAX_ROSTER),
+        "min_women": to_int(f.get("min_women"), None, 0, MAX_ROSTER),
+        "fee": to_int(f.get("fee") or 0, None, 0, 10_000_000),
+        "fee_note": clean(f.get("fee_note"), 300, multiline=True) or None,
+        "prizes": clean(f.get("prizes"), 500, multiline=True) or None,
+        "organizer": clean(f.get("organizer")) or None,
+        "organizer_contact": contacts.join(clean(v, 1200, multiline=True)
+                                           for v in (f.getlist("organizer_contact")
+                                                     if hasattr(f, "getlist")
+                                                     else [f.get("organizer_contact", "")])) or None,
+        "is_public": 1 if f.get("is_public") else 0,
+        "is_open": 1 if f.get("is_open") else 0,
+    }
+    if not validate.has_letter_or_digit(vals["name"]):
+        return None, "Give the league a name."
+    if vals["start_date"]:
+        try:
+            d = date.fromisoformat(vals["start_date"])
+        except ValueError:
+            d = None
+        if not d or not DATE_RE.match(vals["start_date"]) or not 2000 <= d.year <= 2100:
+            return None, "Pick the week 1 date from the calendar."
+        vals["start_date"] = d.isoformat()
+    for key, label in (("checkin_time", "Check-in"), ("round1_time", "Round 1"), ("round2_time", "Round 2")):
+        if vals[key] and not TIME_RE.match(vals[key]):
+            return None, f"{label} time: write it like 6:30 PM."
+    if None in (vals["roster_min"], vals["roster_max"], vals["min_men"], vals["min_women"]):
+        return None, f"Roster sizes are whole numbers from 1 to {MAX_ROSTER} (0 is fine for men and women)."
+    if vals["roster_min"] > vals["roster_max"]:
+        return None, "The roster minimum can't be above the maximum."
+    if vals["min_men"] + vals["min_women"] > vals["roster_max"]:
+        return None, "The minimum men and women don't fit in the roster maximum."
+    if vals["fee"] is None:
+        return None, "The fee is a whole number of pesos (0 is fine)."
+    return vals, None
+
+
+def league_tie(f):
+    """The four game scores from a tie card: fields <game>_a and <game>_b (e.g. wd_a, wd_b).
+    Blank games are not played yet. Returns (games, None) or (None, error message);
+    league.check_game (via db.record_tie) checks the scores themselves."""
+    games = []
+    for kind in lg.GAMES:
+        a, b = (clean(f.get(f"{kind.lower()}_{s}"), 12) for s in ("a", "b"))
+        if not a and not b:
+            games.append(None)
+            continue
+        name = lg.GAME_NAMES[kind]
+        if not a or not b:
+            return None, f"{name}: fill in both scores, or leave both empty."
+        pa, pb = to_int(a, None, 0, lg.CAP), to_int(b, None, 0, lg.CAP)
+        if pa is None or pb is None or not (a.isascii() and a.isdigit() and b.isascii() and b.isdigit()):
+            return None, f"{name}: scores are whole numbers from 0 to {lg.CAP}."
+        games.append((pa, pb))
+    return games, None
+
+
+def roster_rows(lgr):
+    """How many player rows the sign-up forms show (and read): the league's roster maximum."""
+    return max(1, min(MAX_ROSTER, (lgr or {}).get("roster_max") or ROSTER_ROWS))
+
+
+def league_roster(f, rows=None):
+    """The roster rows of the team sign-up form: player_name_<n> and player_gender_<n>.
+    Returns [(name, gender)]; db.register_league_team checks names, genders and counts.
+    Rows past `rows` are ignored, so pass roster_rows(league) to read every row shown."""
+    rows = rows or ROSTER_ROWS
+    return [(f.get(f"player_name_{i}", ""), f.get(f"player_gender_{i}", ""))
+            for i in range(1, rows + 1)]
+
+
+ROSTER_ROWS = 10   # default rows on the sign-up form
+MAX_ROSTER = db.MAX_ROSTER
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")   # what <input type="date"> sends
+# A shown-only game time: 6:30 PM, 6:30pm, 18:30, 7 PM.
+TIME_RE = re.compile(r"^(?:[01]?\d|2[0-3])(?::[0-5]\d)?\s?(?:[AaPp]\.?\s?[Mm]\.?)?$")
+
+
+def league_lineup(f):
+    """Lineup selects from a tie card: lu_<game>_<side>_<1|2> hold player ids.
+    Returns {game: {"a": [ids], "b": [ids]}}; db.record_tie checks them."""
+    out = {}
+    for kind in lg.GAMES:
+        out[kind] = {side: [i for i in (to_int(f.get(f"lu_{kind.lower()}_{side}_{n}"), 0, 0, validate.MAX_ID)
+                                        for n in (1, 2)) if i]
+                     for side in ("a", "b")}
+    return out

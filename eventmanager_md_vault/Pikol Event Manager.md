@@ -11,4 +11,4 @@ The event manager app has the following objectives
 	- [[Event Tournament Registration]]
 	- [[Event Tournament Management]]
 	- [[Tournament bracketing]]
-
+	- [[League play]] (separate league section, built 2026-12-20)

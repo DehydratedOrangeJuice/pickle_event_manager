@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "league/_league.html" import team_badge, league_header, tie_card, round_header with context %}
+{% block title %}Schedule · {{ lgr.name }} · Pikol League{% endblock %}
+{% block content %}
+{{ league_header(lgr, ov, tab) }}
+{% if not ov.weeks %}
+<p class="mt-5 rounded-2xl bg-surface p-5 text-sm text-slate-600 ring-1 ring-slate-200">The schedule comes out once all {{ lg.TEAMS }} teams are in.</p>
+{% else %}
+{# Week jump: big buttons, current week highlighted #}
+<nav class="mt-4 grid grid-cols-8 gap-1.5" aria-label="Weeks">
+  {% for w in range(1, lg.PLAYOFF_WEEK + 1) %}
+  <a href="#week-{{ w }}" class="rounded-xl py-2 text-center text-sm font-extrabold ring-1 {{ 'bg-court-700 text-paper ring-court-700' if w == ov.week else ('bg-surface text-slate-700 ring-slate-200' if w in ov.weeks else 'bg-slate-100 text-slate-400 ring-slate-200') }}">{{ 'P' if w == lg.PLAYOFF_WEEK else w }}</a>
+  {% endfor %}
+</nav>
+{% for w in range(1, lg.PLAYOFF_WEEK + 1) %}
+{% set d = week_date(lgr, w) %}
+{% set done = w in ov.weeks and ov.weeks[w].values() | sum(start=[]) | rejectattr('summary.complete') | list | length == 0 %}
+<section id="week-{{ w }}" class="scroll-mt-4 mt-4">
+  <details {{ 'open' if not done or w == ov.week }} class="group">
+    <summary class="week-head flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 sm:px-4">
+      <h2 class="week-title text-lg tracking-tight">{{ 'Week 8 · Playoffs' if w == lg.PLAYOFF_WEEK else 'Week ' ~ w }}{% if d %} <span class="week-date text-sm font-semibold">· {{ d | day }}</span>{% endif %}</h2>
+      <span class="flex shrink-0 items-center gap-2">
+        {% if w == ov.week %}<span class="rounded-full bg-ball px-2 py-0.5 text-xs font-extrabold" style="color:#0f2a4a">This week</span>
+        {% elif done %}<span class="text-xs font-semibold text-slate-500">Played</span>{% endif %}
+        <span class="week-chev flex h-7 w-7 items-center justify-center rounded-full">
+          <svg class="h-4 w-4 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </span>
+      </span>
+    </summary>
+    {% if w in ov.weeks %}
+      {% for rnd, ties in ov.weeks[w].items() %}
+      {{ round_header(rnd, lgr['round' ~ rnd ~ '_time'], first=loop.first) }}
+      <div class="mt-2 grid gap-2 sm:grid-cols-2">{% for t in ties %}{{ tie_card(t, ov.teams) }}{% endfor %}</div>
+      {% endfor %}
+    {% else %}
+      <p class="mt-2 rounded-xl bg-surface p-4 text-sm text-slate-600 ring-1 ring-slate-200">Seeded from the standings after week 7: semifinals 1 v 4 and 2 v 3, consolation 5 v 8 and 6 v 7, then the final, 3rd, 5th and 7th place ties.</p>
+    {% endif %}
+  </details>
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

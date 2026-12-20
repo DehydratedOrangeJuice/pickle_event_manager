@@ -1,0 +1,11 @@
+{# Events / Leagues switch. Admin pages always show it; public pages only once a
+   league is shown on the public site (has_league). #}
+{% macro section_switch(admin=False, extra='') -%}
+{% set on = request.path.startswith('/admin/league' if admin else '/league') %}
+{% set off_cls = 'text-slate-600 hover:bg-court-50' %}
+{% set on_cls = 'bg-court-700 text-paper shadow' %}
+<nav class="grid grid-cols-2 gap-1 rounded-2xl bg-surface p-1 text-center text-sm font-bold shadow-sm ring-1 ring-slate-200 {{ extra }}" aria-label="{{ 'Admin sections' if admin else 'Sections' }}">
+  <a href="{{ url_for('admin_home' if admin else 'home') }}" class="rounded-xl py-2.5 transition-colors {{ off_cls if on else on_cls }}"{% if not on %} aria-current="page"{% endif %}>Events</a>
+  <a href="{{ url_for('admin_leagues' if admin else 'league_list') }}" class="rounded-xl py-2.5 transition-colors {{ on_cls if on else off_cls }}"{% if on %} aria-current="page"{% endif %}>Leagues</a>
+</nav>
+{%- endmacro %}

@@ -8,6 +8,8 @@
   {# Theme and bracket view are picked before the page paints, so dark mode never flashes white. #}
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
   {# Built from templates by Tailwind (npm run build:css); see tailwind.config.js. #}
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='brand/favicon.png') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='brand/apple-touch-icon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='tailwind.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
@@ -24,7 +26,7 @@
   <header class="bg-court-900 text-paper dark:border-b dark:border-slate-200">
     <div class="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
       <a href="{{ url_for('home') }}" class="flex items-center gap-2 text-lg font-extrabold tracking-tight">
-        <span class="inline-block h-6 w-6 rounded-full bg-ball ring-2 ring-paper/40" aria-hidden="true"></span>
+        <img src="{{ url_for('static', filename='brand/icon.png') }}" alt="" class="h-8 w-auto" width="22" height="32">
         Pikol Bacolod Events
       </a>
       <nav class="flex items-center gap-3 text-sm font-medium sm:gap-4">
@@ -33,6 +35,7 @@
           <svg class="hidden h-5 w-5 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
         </button>
         <a href="{{ url_for('home') }}" class="hidden hover:text-ball sm:inline">Events</a>
+        {% if has_league %}<a href="{{ url_for('league_list') }}" class="{{ 'hidden sm:inline ' if is_admin }}hover:text-ball">League</a>{% endif %}
         <a href="{{ url_for('status') }}" class="hover:text-ball" title="Check a registration by reference code">Status</a>
         {% if is_admin %}
           <a href="{{ url_for('admin_home') }}" class="hover:text-ball">Admin</a>

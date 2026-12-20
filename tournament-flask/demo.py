@@ -4,6 +4,7 @@ demo site (DEMO_MODE=1, see ensure_fresh below).
 Every name, email and number here is made up (@example.com, 0917 000 xxxx), and the
 social links use obviously fake 'example' handles. Never run against a real database.
 """
+import os
 import random
 from datetime import datetime, timedelta
 
@@ -134,8 +135,125 @@ def seed():
                "bank_transfer", "GCash 0917 000 1001 (Pikol Club).")
     division(ev, "Open Doubles", "doubles", 16, 900)
 
+    # 6) A league three weeks in, and next season's league still taking sign-ups.
+    out.append(seed_league(rnd, names))
+    out.append(seed_upcoming_league(rnd, names))
+
     out.append(f"{counter[0]} teams. Admin: http://127.0.0.1:5000/admin")
     return out
+
+
+LEAGUE_TEAMS = ["Dink Dynasty", "Kitchen Kings", "Net Ninjas", "Third Shot Squad",
+                "Erne Express", "Lob City", "Paddle Pirates", "Volley Llamas", "Smash Bros Bacolod"]
+
+
+LOGO_DIR = os.path.join(os.path.dirname(__file__), "static", "demo-logos")
+
+
+def _demo_logo(team_name):
+    """A made-up placeholder logo for a demo team (static/demo-logos/<slug>.png), or None."""
+    slug = "-".join("".join(ch if ch.isalnum() else " " for ch in team_name.lower()).split())
+    try:
+        with open(os.path.join(LOGO_DIR, slug + ".png"), "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def _game(rnd, closeness):
+    """One game score: (winner points, loser points)."""
+    loser = max(0, min(11, int(rnd.gauss(closeness, 2.2))))
+    if loser >= 10:
+        return rnd.choice([(12, 10), (13, 11), (13, 12)])
+    if rnd.random() < 0.06:   # stopped by the time window
+        return (rnd.randint(7, 10), rnd.randint(4, 6))
+    return (11, loser)
+
+
+UPCOMING_TEAMS = ["Dink Dynasty", "Kitchen Kings", "Net Ninjas", "Lob City", "Paddle Pirates",
+                  "Smash Bros Bacolod"]
+
+
+def seed_upcoming_league(rnd, names, approved=5, starts_in_days=21):
+    """A league that hasn't started: sign-up open, `approved` teams in, one more waiting for
+    approval, so there are free spots to try the public sign-up form."""
+    start = (datetime.now() + timedelta(days=starts_in_days)).date()
+    lid = db.add_league(
+        "Pikol League Season 2", start_date=start.isoformat(),
+        venue="Paglaum Sports Complex, Bacolod", checkin_time="6:00 PM",
+        round1_time="6:30 PM", round2_time="8:00 PM", fee=15000,
+        fee_note="Payable in two parts: before week 1 and by week 3.",
+        prizes="Champion: ₱25,000\nRunner-up: ₱15,000\nThird place: ₱10,000",
+        organizer="Pikol Bacolod Club",
+        organizer_contact="0917 000 1001\nfacebook.com/example.pikolclub",
+        is_public=1, is_open=1)
+    for i, team in enumerate(UPCOMING_TEAMS[:approved + 1]):
+        size = rnd.randint(6, 8)
+        men = rnd.randint(3, size - 3)
+        roster = [(names(), "M") for _ in range(men)] + [(names(), "F") for _ in range(size - men)]
+        ref, err = db.register_league_team(
+            lid, team, names(), f"season2-{i}@example.com", f"0917 000 {6000 + i:04d}", roster,
+            by_admin=True, confirm=i < approved)
+        assert ref, err
+    for t in db.league_teams_of(lid, statuses=None):
+        logo = _demo_logo(t["name"])
+        if logo:
+            db.save_team_logo(t["id"], logo)
+    return f"League {lid}: Pikol League Season 2 (sign-up open)"
+
+
+def seed_league(rnd, names, weeks_played=3, game_night=None):
+    """A Pikol League with 8 approved teams (6 to 9 players each), the schedule made, and the
+    first `weeks_played` weeks scored with lineups. One more team waits for approval."""
+    start = game_night or (datetime.now() - timedelta(days=7 * weeks_played - 2)).date()
+    lid = db.add_league(
+        "Pikol League Season 1", start_date=start.isoformat(),
+        venue="Paglaum Sports Complex, Bacolod", checkin_time="6:00 PM",
+        round1_time="6:30 PM", round2_time="8:00 PM", fee=15000,
+        fee_note="Payable in two parts: before week 1 and by week 3.",
+        prizes="Champion: ₱25,000\nRunner-up: ₱15,000\nThird place: ₱10,000",
+        organizer="Pikol Bacolod Club",
+        organizer_contact="0917 000 1001\nfacebook.com/example.pikolclub",
+        is_public=1, is_open=0)
+    strength = {}
+    for i, team in enumerate(LEAGUE_TEAMS):
+        size = rnd.randint(6, 9)
+        men = rnd.randint(3, size - 3)
+        roster = [(names(), "M") for _ in range(men)] + [(names(), "F") for _ in range(size - men)]
+        ref, err = db.register_league_team(
+            lid, team, names(), f"league{i}@example.com", f"0917 000 {5000 + i:04d}", roster,
+            by_admin=True, confirm=i < 8)
+        assert ref, err
+    for t in db.league_teams_of(lid, statuses=None):
+        logo = _demo_logo(t["name"])
+        if logo:
+            db.save_team_logo(t["id"], logo)
+    teams = db.league_teams_of(lid)
+    for t in teams:
+        strength[t["id"]] = rnd.random()
+        db.set_league_team(t["id"], t["name"], t["contact_name"], t["contact_email"],
+                           t["contact_phone"], paid1=True, paid2=rnd.random() < 0.5)
+    db.make_league_schedule(lid, shuffle=True)
+    roster = {t["id"]: t["players"] for t in teams}
+    for tie in db.league_overview(lid)["ties"]:
+        if tie["week"] > weeks_played:
+            break
+        edge = strength[tie["a"]] - strength[tie["b"]]
+        games = []
+        for _ in range(4):
+            w, l = _game(rnd, 7 - abs(edge) * 4)
+            games.append((w, l) if rnd.random() < 0.5 + edge / 2 else (l, w))
+        lineup = {}
+        for side in ("a", "b"):
+            men = [p["id"] for p in roster[tie[side]] if p["gender"] == "M"]
+            women = [p["id"] for p in roster[tie[side]] if p["gender"] == "F"]
+            rnd.shuffle(men), rnd.shuffle(women)
+            lineup[side] = {"WD": women[:2], "MD": men[:2], "XA": [men[0], women[0]],
+                            "XB": [men[1], women[1]]}
+        assert db.record_tie(lid, tie["id"], games, lineups={
+            g: {"a": lineup["a"][g], "b": lineup["b"][g]} for g in ("WD", "MD", "XA", "XB")}) is None
+    db.add_league_deduction(lid, teams[5]["id"], 2, 1, "No volunteer nominee")
+    return f"League {lid}: Pikol League Season 1"
 
 
 # ------------------------------------------------------------------ demo site (DEMO_MODE=1)
@@ -165,11 +283,11 @@ def ensure_fresh():
     than reset_hours(). Returns "seeded", "reset" or None (nothing to do).
 
     Safety: it only ever wipes a database that carries the demo marker. A database with events
-    but no marker is real data (DEMO_MODE switched on by mistake), so it refuses to start."""
+    or leagues but no marker is real data (DEMO_MODE switched on by mistake), so it refuses to start."""
     with db.demo_lock():   # the other gunicorn worker waits here, then sees fresh data
         when = seeded_at()
         if when is None:
-            if db.count_events():
+            if db.count_events() or db.list_leagues():
                 raise RuntimeError("Not starting: DEMO_MODE is on but this database has events "
                                    "that are not demo data. Point DATABASE_URL at the demo database.")
             action = "seeded"
