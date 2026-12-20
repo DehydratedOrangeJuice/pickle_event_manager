@@ -38,7 +38,10 @@ def _play_out(fmt, n, seed):
     raise AssertionError("bracket never finished")
 
 
-@pytest.mark.parametrize("fmt", list(bk.FORMATS))
+ELIMS = [f for f in bk.FORMATS if f not in bk.ROUND_ROBINS]
+
+
+@pytest.mark.parametrize("fmt", ELIMS)
 def test_every_bracket_size_plays_out_to_one_champion(fmt):
     for n in range(bk.MIN_TEAMS[fmt], 33):
         for seed in range(3):
@@ -165,11 +168,15 @@ def test_record_results_through_to_champion(db, teams):
     final = match("W", 2, 0)
     assert (final["team1"], final["team2"], final["state"]) == (ids[0], ids[2], "ready")
     assert match("W", 1, 0)["score"] == "11-7, 11-5"
-    assert db.record_result(div, final["id"], 2, "11-9") is None
+    assert "other team" in db.record_result(div, final["id"], 2, "11-9")  # score says team 1 won
+    assert db.record_result(div, final["id"], 2, "9-11") is None
     assert db.get_bracket(div)["champion"] == ids[2]
-    # Score-only edit keeps the winner
-    assert db.record_result(div, final["id"], None, "11-9, 12-10") is None
-    assert match("W", 2, 0)["winner"] == ids[2]
+    # Score-only edit: the games decide, here the same winner
+    assert db.record_result(div, final["id"], None, "9-11, 10-12") is None
+    assert match("W", 2, 0)["winner"] == ids[2] and match("W", 2, 0)["games"] == [(9, 11), (10, 12)]
+    # No score and no tap keeps the winner and drops the score
+    assert db.record_result(div, final["id"], None) is None
+    assert (match("W", 2, 0)["winner"], match("W", 2, 0)["score"]) == (ids[2], None)
     # Can't change a semi while the final has a result; clear the final first
     assert "later match" in db.record_result(div, semi1["id"], 2)
     assert "later match" in db.clear_result(div, semi1["id"])
@@ -220,10 +227,11 @@ def test_admin_draws_bracket_and_records_result(client, db, teams):
     assert {first["team1"], first["team2"]} == {ids[0], ids[1]}
     bye = next(m for m in b["matches"] if m["state"] == "bye")
     assert bye["winner"] == ids[2]
-    r = post(client, f"/admin/d/{div}/m/{first['id']}", {"winner": "1", "score": "11-3"})
+    r = post(client, f"/admin/d/{div}/m/{first['id']}", {"action": "score", "g1_1": "11", "g1_2": "3"})
     assert r.status_code == 302
     html = client.get(f"/admin/d/{div}/bracket").get_data(as_text=True)
-    assert "11-3" in html and "Result saved." in html
+    assert 'name="g1_1" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="11"' in html
+    assert "Result saved." in html
     # Delete needs the confirm box
     post(client, f"/admin/d/{div}/bracket/delete")
     assert db.get_bracket(div)
@@ -256,3 +264,187 @@ def test_public_bracket_page_shows_names_not_contacts(client, db, teams):
     # A division of another event gives 404
     ev2 = db.add_event("Other", "", "", 24, "x", "y", "z", "in_person")
     assert client.get(f"/e/{ev2}/bracket/{div}").status_code == 404
+
+
+# ---- scores ----
+
+@pytest.mark.parametrize("text,games", [
+    ("11-7, 9-11, 11-5", [(11, 7), (9, 11), (11, 5)]),
+    ("11–7 9:11", [(11, 7), (9, 11)]),
+    ("15 to 13", [(15, 13)]),
+    ("", []), (None, []), ([(11, "7")], [(11, 7)]),
+])
+def test_parse_score_accepts(text, games):
+    assert bk.parse_score(text) == (games, None)
+
+
+@pytest.mark.parametrize("bad", ["11-11", "abc", "11-7 then 3", "100-2", "-1-11", "11-7,11-8,11-9,11-1",
+                                 [("x", 1)], [(None, 2)], [(11, 7)] * 4, "11-7; drop table"])
+def test_parse_score_refuses(bad):
+    games, err = bk.parse_score(bad)
+    assert games is None and err
+
+
+def test_score_decides_the_winner(db, teams):
+    ev, div, ids = teams(2)
+    db.create_bracket(div, "single_elim", ids)
+    m = db.get_bracket(div)["matches"][0]
+    assert "level" in db.record_result(div, m["id"], None, [(11, 7), (7, 11)])
+    assert "Tap the team" in db.record_result(div, m["id"], None)
+    assert db.record_result(div, m["id"], None, [(7, 11), (11, 9), (5, 11)]) is None
+    b = db.get_bracket(div)
+    assert b["champion"] == m["team2"] and b["matches"][0]["score"] == "7-11, 11-9, 5-11"
+
+
+def test_admin_score_form_checks_each_game(client, db, teams):
+    ev, div, ids = teams(2)
+    db.create_bracket(div, "single_elim", ids)
+    m = db.get_bracket(div)["matches"][0]
+    login(client)
+    for data in ({"g1_1": "11"}, {"g1_1": "11", "g1_2": "x"}, {"g1_1": "11", "g1_2": "150"},
+                 {"g1_1": "11", "g1_2": "11"}, {"g2_1": "1", "g2_2": "-3"}):
+        r = post(client, f"/admin/d/{div}/m/{m['id']}", dict(data, action="score"))
+        assert r.status_code == 302
+        assert db.get_bracket(div)["matches"][0]["state"] == "ready", data
+    post(client, f"/admin/d/{div}/m/{m['id']}", {"action": "score", "g1_1": "4", "g1_2": "11",
+                                                 "g3_1": "9", "g3_2": "11"})
+    b = db.get_bracket(div)
+    assert b["champion"] == m["team2"] and b["matches"][0]["games"] == [(4, 11), (9, 11)]
+    html = client.get(f"/e/{ev}/bracket/{div}").get_data(as_text=True)
+    assert ">11</span>" in html and ">4</span>" in html
+
+
+# ---- round robin ----
+
+@pytest.mark.parametrize("fmt", bk.ROUND_ROBINS)
+@pytest.mark.parametrize("n", range(3, 17))
+def test_round_robin_every_pair_meets_and_nobody_plays_twice_a_round(fmt, n):
+    legs = 2 if fmt == "double_round_robin" else 1
+    ms = bk.build(fmt, list(range(1, n + 1)))
+    pairs = Counter(frozenset((m["team1"], m["team2"])) for m in ms)
+    assert len(pairs) == n * (n - 1) // 2 and set(pairs.values()) == {legs}
+    rounds = {}
+    for m in ms:
+        rounds.setdefault(m["round"], []).extend([m["team1"], m["team2"]])
+    assert len(rounds) == legs * (n - 1 + n % 2)
+    assert all(len(ts) == len(set(ts)) for ts in rounds.values())
+    if legs == 2:  # the second meeting swaps who is listed first
+        firsts = Counter((m["team1"], m["team2"]) for m in ms)
+        assert set(firsts.values()) == {1}
+    nums = bk.number(ms)
+    assert sorted(nums.values()) == list(range(1, len(ms) + 1))
+    bk.resolve(ms)
+    assert all(m["state"] == bk.READY for m in ms)
+
+
+def _rr(results, n=4):
+    """A round robin over teams 1..n with results {(a, b): [(pa, pb), ...]} (a beat b if games say so)."""
+    ms = bk.build("round_robin", list(range(1, n + 1)))
+    for m in ms:
+        a, b = m["team1"], m["team2"]
+        if (a, b) in results:
+            games = results[(a, b)]
+        elif (b, a) in results:
+            games = [(y, x) for x, y in results[(b, a)]]
+        else:
+            continue
+        m["score"] = bk.format_score(games)
+        m["winner"] = a if bk.score_winner(games) == 1 else b
+    return ms
+
+
+def test_round_robin_standings_and_tiebreakers():
+    # 1 beats 2 and 3; 2 beats 3; 4 beats 1 big. 1, 2, 4 have 2 wins... set up a 3-way tie:
+    ms = _rr({(1, 2): [(11, 9)], (2, 3): [(11, 9)], (3, 1): [(11, 9)],   # circle: h2h level
+              (1, 4): [(11, 0)], (2, 4): [(11, 5)], (3, 4): [(11, 8)]})
+    champ = bk.resolve(ms)
+    table = bk.standings(ms)
+    assert [r["won"] for r in table] == [2, 2, 2, 0]
+    # Point difference: 1 = +2-2+11 = 11, 2 = -2+2+6 = 6, 3 = -2+2+3 = 3
+    assert [r["team"] for r in table] == [1, 2, 3, 4] and champ == 1
+    assert table[0]["points_for"] == 11 + 9 + 11 and table[0]["diff"] == 11
+    assert table[3]["points_against"] == 33 and table[3]["games_lost"] == 3
+
+
+def test_round_robin_head_to_head_beats_point_difference():
+    ms = _rr({(1, 2): [(11, 9)], (2, 3): [(11, 0)], (3, 1): [(11, 9)],
+              (1, 4): [(11, 9)], (2, 4): [(11, 0)], (4, 3): [(11, 0)]}, n=4)
+    bk.resolve(ms)
+    # 1, 2 have 2 wins each (3 and 4 have 1); 2 has the better difference but 1 beat 2.
+    table = bk.standings(ms)
+    assert [r["team"] for r in table[:2]] == [1, 2]
+
+
+def test_round_robin_points_scored_then_seed():
+    ms = _rr({(1, 2): [(11, 9)], (2, 3): [(11, 9)], (3, 1): [(11, 9)]}, n=3)
+    bk.resolve(ms)
+    t = bk.standings(ms)  # all 1-1, h2h level, diff 0, points 20 each: seed decides
+    assert [r["team"] for r in t] == [1, 2, 3] and all(r["level"] for r in t)
+    ms = _rr({(1, 2): [(11, 9)], (2, 3): [(13, 11)], (3, 1): [(11, 9)]}, n=3)
+    bk.resolve(ms)
+    t = bk.standings(ms)  # diff 0 each; 2 and 3 scored 22, 1 scored 20
+    assert [r["team"] for r in t] == [2, 3, 1] and not t[2]["level"]
+    assert bk.standings(ms, seeds=[3, 2, 1])[0]["team"] == 3
+
+
+def test_round_robin_champion_only_when_every_match_is_played():
+    ms = _rr({(1, 2): [(11, 9)], (2, 3): [(11, 9)]}, n=3)
+    assert bk.resolve(ms) is None
+    ms = _rr({(1, 2): [(11, 9)], (2, 3): [(11, 9)], (1, 3): [(11, 2)]}, n=3)
+    assert bk.resolve(ms) == 1
+
+
+@pytest.mark.parametrize("fmt", bk.ROUND_ROBINS)
+def test_round_robin_in_the_database_and_pages(client, db, teams, fmt):
+    ev, div, ids = teams(5)
+    assert db.create_bracket(div, fmt, ids)[1] is None
+    b = db.get_bracket(div)
+    legs = 2 if fmt == "double_round_robin" else 1
+    assert len(b["matches"]) == 10 * legs and b["standings"][0]["played"] == 0
+    secs = bk.sections(b)
+    assert len(secs) == legs and all(len(rest) == 1 for _, rounds in secs for _, _, rest in rounds)
+    html = client.get(f"/e/{ev}/bracket/{div}").get_data(as_text=True)
+    assert "Standings" in html and "sits out this round" in html and "0917" not in html
+    rnd = random.Random(3)
+    for m in b["matches"]:
+        w = rnd.choice([1, 2])
+        assert db.record_result(div, m["id"], None, [(11, 6)] if w == 1 else [(4, 11)]) is None
+    b = db.get_bracket(div)
+    assert b["champion"] == b["standings"][0]["team"] and b["to_play"] == 0
+    assert sum(r["won"] for r in b["standings"]) == len(b["matches"])
+    login(client)
+    html = client.get(f"/admin/e/{ev}").get_data(as_text=True)
+    assert "Finished</span>" in html
+    # Results can be changed in any order: no later matches depend on them
+    first = b["matches"][0]
+    assert db.clear_result(div, first["id"]) is None
+    assert db.get_bracket(div)["champion"] is None
+
+
+def test_round_robin_team_limits(db, teams):
+    ev, div, ids = teams(17)
+    assert "at most 16" in db.create_bracket(div, "round_robin", ids)[1]
+    assert db.create_bracket(div, "double_round_robin", ids[:3])[1] is None
+    _, div2, ids2 = teams(2)
+    assert "at least 3" in db.create_bracket(div2, "round_robin")[1]
+
+
+def test_old_database_gets_new_columns(tmp_path, monkeypatch):
+    """A pikol.db made before brackets.seeds existed gets the column on start-up."""
+    import sqlalchemy as sa
+    import db as dbmod
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    eng = sa.create_engine(url)
+    with eng.begin() as c:
+        c.execute(sa.text("CREATE TABLE brackets (id INTEGER PRIMARY KEY, division_id INTEGER NOT NULL UNIQUE, "
+                          "format VARCHAR(20) NOT NULL, size INTEGER NOT NULL, created_at DATETIME)"))
+        c.execute(sa.text("INSERT INTO brackets (division_id, format, size) VALUES (1, 'single_elim', 2)"))
+    monkeypatch.setenv("DATABASE_URL", url)
+    dbmod._engine = None
+    try:
+        cols = {c["name"] for c in sa.inspect(dbmod.engine()).get_columns("brackets")}
+        assert "seeds" in cols
+        with dbmod.engine().connect() as c:
+            assert c.execute(sa.text("SELECT seeds FROM brackets")).scalar() is None
+    finally:
+        dbmod._engine = None

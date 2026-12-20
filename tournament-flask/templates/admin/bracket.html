@@ -14,7 +14,7 @@
 </div>
 
 {% if b %}
-  <p class="mt-3 text-sm text-slate-600">Tap the team that won to record a result. Add the score first if you like. To fix a result, tap the other team, or <strong>Clear</strong> it (clear later matches first).</p>
+  <p class="mt-3 text-sm text-slate-600">Type each team's points per game and press <strong>Save score</strong>: the games won decide the winner. No score? Tap the team that won. To fix a result, change the score or tap the other team, or <strong>Clear</strong> it{% if b.standings is none %} (clear later matches first){% endif %}.{% if b.standings is not none %} Points count toward the tiebreakers, so record them when you can.{% endif %}</p>
   {{ bracket(b, sections, True) }}
 
   <section class="mt-8 {{ card_cls() }}">
@@ -31,7 +31,7 @@
     <h2 class="text-lg font-bold">Draw the bracket</h2>
     <p class="mt-1 text-sm text-slate-600">Brackets are optional. Only <strong>confirmed</strong> teams go in, so confirm payments first. Teams who register later won't be added.</p>
     {% if teams|length < 2 %}
-      <p class="mt-3 rounded-lg bg-slate-100 px-4 py-3 text-sm">This division has {{ teams|length }} confirmed {{ 'team' if teams|length == 1 else 'teams' }}. You need at least 2 for single elimination and 3 for double elimination.</p>
+      <p class="mt-3 rounded-lg bg-slate-100 px-4 py-3 text-sm">This division has {{ teams|length }} confirmed {{ 'team' if teams|length == 1 else 'teams' }}. You need at least 2 for single elimination and 3 for the other formats.</p>
     {% else %}
     <form method="post" action="{{ url_for('admin_create_bracket', div_id=dv.id) }}" class="mt-4 space-y-4">
       {{ csrf() }}
@@ -44,11 +44,11 @@
           </label>
           {% endfor %}
         </div>
-        <p class="mt-1 text-xs text-slate-500">Single elimination: lose once and you're out. Double elimination: teams drop to a losers bracket after their first loss and are out after their second.</p>
+        <p class="mt-1 text-xs text-slate-500">Single elimination: lose once and you're out. Double elimination: teams drop to a losers bracket after their first loss and are out after their second. Round robin: every team plays every other team once, and the standings decide the winner (up to 16 teams). Double round robin: everyone meets twice.</p>
       </fieldset>
       <fieldset>
         <legend class="text-sm font-medium">Seeding ({{ teams|length }} confirmed teams)</legend>
-        <p class="text-xs text-slate-500">Seed 1 is the strongest team. Top seeds are kept apart and get the byes when the number of teams isn't 4, 8, 16 and so on.</p>
+        <p class="text-xs text-slate-500">Seed 1 is the strongest team. In elimination, top seeds are kept apart and get the byes when the number of teams isn't 4, 8, 16 and so on. In round robin the seed only breaks a tie that nothing else can.</p>
         <ol class="mt-2 divide-y divide-slate-200 rounded-lg ring-1 ring-slate-200">
           {% for t in teams %}
           <li class="flex items-center gap-3 px-3 py-2">

@@ -155,7 +155,8 @@ def _register_helpers(app):
     @app.context_processor
     def _globals():
         return {"csrf_token": sec.csrf_token, "is_admin": session.get("admin") is True,
-                "payment_labels": PAYMENT_LABELS, "bracket_labels": bk.FORMATS}
+                "payment_labels": PAYMENT_LABELS, "bracket_labels": bk.FORMATS,
+                "max_games": bk.MAX_GAMES, "tiebreakers": bk.TIEBREAKERS}
 
     @app.template_filter("manila")
     def _manila(dt, fmt="%b %d, %Y %I:%M %p"):
@@ -535,7 +536,9 @@ def _register_admin_routes(app):
             err = db.clear_result(div_id, match_id)
         else:
             winner = None if f.get("action") == "score" else _int(f.get("winner"), 0)
-            err = db.record_result(div_id, match_id, winner, _clean(f.get("score"), 60))
+            games, err = forms.match_score(f)
+            if not err:
+                err = db.record_result(div_id, match_id, winner, games)
         flash(err or "Result saved.", "error" if err else "ok")
         return redirect(url_for("admin_bracket", div_id=div_id) + f"#m{match_id}")
 

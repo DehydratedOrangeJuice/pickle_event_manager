@@ -5,12 +5,13 @@ import pytest
 
 JUNK = ["", "0", "-1", "1", "2", "3", "99999999999999999999", "abc", "\x00", "<script>", "a" * 5000,
         "1.5", " 3 ", "１２", "é漢字", "+63 917 123 4567", "a@b.co", "confirmed", "pending", "rejected",
-        "extend", "clear", "score", "bank_transfer", "in_person", "single_elim", "double_elim",
+        "extend", "clear", "score", "bank_transfer", "in_person", "single_elim", "double_elim", "round_robin",
+        "double_round_robin", "11", "12-10",
         "doubles", "singles"]
 FIELDS = ["name", "event_date", "venue", "hold_hours", "organizer", "organizer_contact", "payment_mode",
           "payment_note", "is_open", "cap", "fee", "format", "division_id", "p1_name", "p2_name",
           "contact_email", "contact_phone", "paid", "note", "action", "hours", "event_id", "div_filter",
-          "status_filter", "winner", "score", "shuffle", "confirm", "remove", "consent", "ref", "seed_1",
+          "status_filter", "winner", "score", "g1_1", "g1_2", "g2_1", "g2_2", "g3_1", "g3_2", "shuffle", "confirm", "remove", "consent", "ref", "seed_1",
           "password"]
 IDS = ["1", "2", "3", "5", "50", "0", "2147483647"]
 
