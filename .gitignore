@@ -57,3 +57,9 @@ eventmanager_md_vault/.trash/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local Claude Code / Neon tooling on the dev PC (.env.local is already covered by .env.*)
+.claude/skills/
+skills-lock.json
+.mcp.json
+.neon
