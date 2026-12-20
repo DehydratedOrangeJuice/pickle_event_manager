@@ -529,8 +529,11 @@ def test_bracket_page_has_view_switch_and_round_tabs(client, db, teams):
     # Each match card is drawn once: both layouts share the same markup.
     import re
     assert len(re.findall(r'id="m\d+"', html)) == len(db.get_bracket(div)["matches"])
-    # The <head> picks the layout before the page paints.
-    assert "bracketView" in html and "data-bv" in html
+    # static/theme.js, loaded in the <head> without defer, picks the layout before the page paints.
+    head = html.split("</head>")[0]
+    assert '/static/theme.js"></script>' in head
+    js = client.get("/static/theme.js").get_data(as_text=True)
+    assert "bracketView" in js and "data-bv" in js
 
 
 def test_by_round_opens_on_the_round_being_played(client, db, teams):

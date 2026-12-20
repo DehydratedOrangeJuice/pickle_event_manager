@@ -56,6 +56,12 @@ def _safe_admin_path(path):
         not any(bad in path for bad in ("..", "\\", "//", "\r", "\n"))
 
 
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; "
+       "form-action 'self'; frame-ancestors 'none'")
+
+PRIVACY_UPDATED = "December 20, 2026"  # change when the privacy notice wording changes
+
 MIN_ADMIN_PASSWORD = 12  # enforced in production only
 
 
@@ -142,11 +148,9 @@ def _register_helpers(app):
         resp.headers.setdefault("X-Frame-Options", "DENY")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
         resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        # Scripts and styles stay open while the Tailwind Play CDN is in use (it needs inline
-        # config); everything else is locked down. Tighten script-src once CSS is built.
-        resp.headers.setdefault("Content-Security-Policy",
-                                "object-src 'none'; base-uri 'self'; form-action 'self'; "
-                                "frame-ancestors 'none'")
+        # Everything comes from this site: no inline scripts, no CDNs. Inline styles are
+        # allowed only for the fill-bar widths (style="width: ..%").
+        resp.headers.setdefault("Content-Security-Policy", CSP)
         if app.config["SESSION_COOKIE_SECURE"]:
             resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         if request.path.startswith("/admin") or request.path.startswith("/r/"):
@@ -325,9 +329,19 @@ def _register_public_routes(app):
         return Response(data, mimetype=mime, headers={
             "Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'none'; sandbox"})
 
+    @app.get("/healthz")
+    def healthz():
+        # Render's health check. It doesn't touch the database on purpose: Neon's free tier
+        # sleeps when idle, and a check every few seconds would keep it awake all month.
+        return "ok", 200, {"Content-Type": "text/plain", "Cache-Control": "no-store"}
+
     @app.get("/privacy")
     def privacy():
-        return render_template("privacy.html")
+        # Who answers privacy questions: set PRIVACY_CONTACT_NAME / PRIVACY_CONTACT_EMAIL in the
+        # environment. Until then the notice points people to each event's organizer.
+        email = validate.email(db.secret("PRIVACY_CONTACT_EMAIL", ""))[0]
+        return render_template("privacy.html", privacy_updated=PRIVACY_UPDATED, privacy_email=email,
+                               privacy_name=validate.text(db.secret("PRIVACY_CONTACT_NAME", ""), 100))
 
 
 # ------------------------------------------------------------------ admin

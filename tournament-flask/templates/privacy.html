@@ -1,13 +1,62 @@
 {% extends "base.html" %}
 {% block title %}Privacy notice · Pikol Bacolod Events{% endblock %}
 {% block content %}
-<article class="space-y-3 rounded-2xl bg-surface p-5 text-sm leading-relaxed shadow-sm ring-1 ring-slate-200">
+{# Wording follows the Philippine Data Privacy Act of 2012 (RA 10173). The privacy contact comes
+   from PRIVACY_CONTACT_NAME / PRIVACY_CONTACT_EMAIL (set in ../render.yaml); until they are set,
+   people are sent to the event's organizer. #}
+<article class="space-y-4 rounded-2xl bg-surface p-5 text-sm leading-relaxed shadow-sm ring-1 ring-slate-200">
   <h1 class="text-2xl font-extrabold tracking-tight">Privacy notice</h1>
-  <p>We collect the player names and one team contact's email and mobile number when you register for an event.</p>
-  <p><strong>Why:</strong> to hold your slot, confirm your payment, and reach your team about the event.</p>
-  <p><strong>Who sees it:</strong> only the event organizers. The public status page shows player names and entry status, never the email or phone number.</p>
-  <p><strong>How long:</strong> we keep it until the event is over and any follow-up is done, then delete it.</p>
-  <p><strong>Your rights:</strong> under the Philippine Data Privacy Act of 2012 you can ask to see, correct or delete your data. Contact the event organizer with your reference code.</p>
-  <p>We don't take payments in this app and we don't ask for proof-of-payment uploads.</p>
+  <p class="text-slate-500">Last updated {{ privacy_updated }}</p>
+
+  <section class="space-y-1">
+    <h2 class="font-bold">Who we are</h2>
+    <p>Pikol Bacolod Events is a registration site for local pickleball events. Each event is run by the organizer named on its page, who decides how that event's registrations are used.
+      {% if privacy_name or privacy_email %}
+        The site is run by {{ privacy_name or "the site organizer" }}{% if privacy_email %} (<a href="mailto:{{ privacy_email }}" class="text-court-700 underline">{{ privacy_email }}</a>){% endif %}, who handles privacy questions for the site.
+      {% endif %}
+    </p>
+  </section>
+
+  <section class="space-y-1">
+    <h2 class="font-bold">What we collect</h2>
+    <ul class="list-disc space-y-1 pl-5">
+      <li>The names of the players on a team.</li>
+      <li>One team contact's email address and mobile number.</li>
+      <li>The entry's division, reference code, status, and the organizer's notes about payment.</li>
+    </ul>
+    <p>We don't take payments in this app, and we don't ask for proof-of-payment uploads or ID.</p>
+  </section>
+
+  <section class="space-y-1">
+    <h2 class="font-bold">Why we collect it</h2>
+    <p>To hold your slot, match your payment to your entry, reach your team about the event, and run the brackets. We use it for nothing else, and we don't sell it or use it for advertising. You give your consent when you tick the box on the registration form.</p>
+  </section>
+
+  <section class="space-y-1">
+    <h2 class="font-bold">Who can see it</h2>
+    <p>The event organizer sees everything above. Anyone with your reference code, and anyone viewing a bracket, sees player names and entry status only, never the email or mobile number.</p>
+    <p>The site runs on Render (web hosting) and Neon (database), both in Singapore. They store the data for us and may not use it for anything else.</p>
+  </section>
+
+  <section class="space-y-1">
+    <h2 class="font-bold">How long we keep it</h2>
+    <p>Until the event is over and any follow-up, such as refunds or results, is done. Then the organizer deletes it.</p>
+  </section>
+
+  <section class="space-y-1">
+    <h2 class="font-bold">How we protect it</h2>
+    <p>The site uses HTTPS, contact details sit behind an organizer login, and the registration form is protected against spam and automated sign-ups.</p>
+  </section>
+
+  <section class="space-y-1">
+    <h2 class="font-bold">Your rights</h2>
+    <p>Under the Data Privacy Act of 2012 you can ask to see, correct or delete your data, object to its use, or withdraw your consent. Withdrawing consent before the event cancels your entry.
+      {% if privacy_email %}
+        Email <a href="mailto:{{ privacy_email }}" class="text-court-700 underline">{{ privacy_email }}</a>
+      {% else %}
+        Contact the organizer listed on the event page
+      {% endif %}
+      with your reference code. If you're not satisfied with the answer, you can file a complaint with the National Privacy Commission (privacy.gov.ph).</p>
+  </section>
 </article>
 {% endblock %}
