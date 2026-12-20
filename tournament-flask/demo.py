@@ -134,8 +134,74 @@ def seed():
                "bank_transfer", "GCash 0917 000 1001 (Pikol Club).")
     division(ev, "Open Doubles", "doubles", 16, 900)
 
+    # 6) A league three weeks in, plus a team waiting for approval.
+    out.append(seed_league(rnd, names))
+
     out.append(f"{counter[0]} teams. Admin: http://127.0.0.1:5000/admin")
     return out
+
+
+LEAGUE_TEAMS = ["Dink Dynasty", "Kitchen Kings", "Net Ninjas", "Third Shot Squad",
+                "Erne Express", "Lob City", "Paddle Pirates", "Volley Llamas", "Smash Bros Bacolod"]
+
+
+def _game(rnd, closeness):
+    """One game score: (winner points, loser points)."""
+    loser = max(0, min(11, int(rnd.gauss(closeness, 2.2))))
+    if loser >= 10:
+        return rnd.choice([(12, 10), (13, 11), (13, 12)])
+    if rnd.random() < 0.06:   # stopped by the time window
+        return (rnd.randint(7, 10), rnd.randint(4, 6))
+    return (11, loser)
+
+
+def seed_league(rnd, names, weeks_played=3, game_night=None):
+    """A Pikol League with 8 approved teams (6 to 9 players each), the schedule made, and the
+    first `weeks_played` weeks scored with lineups. One more team waits for approval."""
+    start = game_night or (datetime.now() - timedelta(days=7 * weeks_played - 2)).date()
+    lid = db.add_league(
+        "Pikol League Season 1", start_date=start.isoformat(),
+        venue="Paglaum Sports Complex, Bacolod", checkin_time="6:00 PM",
+        round1_time="6:30 PM", round2_time="8:00 PM", fee=15000,
+        fee_note="Payable in two parts: before week 1 and by week 3.",
+        prizes="Champion: ₱25,000\nRunner-up: ₱15,000\nThird place: ₱10,000",
+        organizer="Pikol Bacolod Club",
+        organizer_contact="0917 000 1001\nfacebook.com/example.pikolclub",
+        is_public=1, is_open=1)
+    strength = {}
+    for i, team in enumerate(LEAGUE_TEAMS):
+        size = rnd.randint(6, 9)
+        men = rnd.randint(3, size - 3)
+        roster = [(names(), "M") for _ in range(men)] + [(names(), "F") for _ in range(size - men)]
+        ref, err = db.register_league_team(
+            lid, team, names(), f"league{i}@example.com", f"0917 000 {5000 + i:04d}", roster,
+            by_admin=True, confirm=i < 8)
+        assert ref, err
+    teams = db.league_teams_of(lid)
+    for t in teams:
+        strength[t["id"]] = rnd.random()
+        db.set_league_team(t["id"], t["name"], paid1=True, paid2=rnd.random() < 0.5)
+    db.make_league_schedule(lid, shuffle=True)
+    roster = {t["id"]: t["players"] for t in teams}
+    for tie in db.league_overview(lid)["ties"]:
+        if tie["week"] > weeks_played:
+            break
+        edge = strength[tie["a"]] - strength[tie["b"]]
+        games = []
+        for _ in range(4):
+            w, l = _game(rnd, 7 - abs(edge) * 4)
+            games.append((w, l) if rnd.random() < 0.5 + edge / 2 else (l, w))
+        lineup = {}
+        for side in ("a", "b"):
+            men = [p["id"] for p in roster[tie[side]] if p["gender"] == "M"]
+            women = [p["id"] for p in roster[tie[side]] if p["gender"] == "F"]
+            rnd.shuffle(men), rnd.shuffle(women)
+            lineup[side] = {"WD": women[:2], "MD": men[:2], "XA": [men[0], women[0]],
+                            "XB": [men[1], women[1]]}
+        assert db.record_tie(lid, tie["id"], games, lineups={
+            g: {"a": lineup["a"][g], "b": lineup["b"][g]} for g in ("WD", "MD", "XA", "XB")}) is None
+    db.add_league_deduction(lid, teams[5]["id"], 2, 1, "No volunteer nominee")
+    return f"League {lid}: Pikol League Season 1"
 
 
 # ------------------------------------------------------------------ demo site (DEMO_MODE=1)

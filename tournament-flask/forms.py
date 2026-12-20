@@ -157,3 +157,14 @@ def league_tie(f):
             return None, f"{name}: scores are whole numbers from 0 to {lg.CAP}."
         games.append((pa, pb))
     return games, None
+
+
+def league_roster(f, rows=None):
+    """The roster rows of the team sign-up form: player_name_<n> and player_gender_<n>.
+    Returns [(name, gender)]; db.register_league_team checks names, genders and counts."""
+    rows = rows or ROSTER_ROWS
+    return [(f.get(f"player_name_{i}", ""), f.get(f"player_gender_{i}", ""))
+            for i in range(1, rows + 1)]
+
+
+ROSTER_ROWS = 10   # rows on the sign-up form (the league's roster maximum caps the count)

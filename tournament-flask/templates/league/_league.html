@@ -1,0 +1,101 @@
+{# League building blocks: team badge (logo or coloured initials), the league header with its
+   tabs, and the tie card used on the home, schedule and admin pages. #}
+{% macro team_badge(t, size='md') -%}
+  {%- set dims = {'sm': 'h-7 w-7 text-[11px]', 'md': 'h-10 w-10 text-sm', 'lg': 'h-14 w-14 text-lg'}[size] -%}
+  {%- if t and t.has_logo -%}
+  <img src="{{ url_for('league_logo', team_id=t.id) }}" alt="" class="{{ dims }} shrink-0 rounded-full bg-white object-cover ring-2 ring-surface">
+  {%- else -%}
+  <span class="{{ dims }} {{ team_colour(t) if t else 'bg-slate-300' }} inline-flex shrink-0 items-center justify-center rounded-full font-extrabold tracking-tight text-white ring-2 ring-surface" aria-hidden="true">{{ initials(t.name) if t else '?' }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro league_header(lgr, ov, tab) -%}
+{% set week = ov.week if ov else none %}
+<section class="league-hero relative overflow-hidden rounded-3xl px-5 pb-5 pt-6 text-paper shadow-lg sm:px-7">
+  <div class="relative">
+    <p class="text-xs font-bold uppercase tracking-[0.2em] text-ball">Pikol League</p>
+    <h1 class="mt-1 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">{{ lgr.name }}</h1>
+    {% if ov and ov.weeks %}
+      {% set d = week_date(lgr, week) %}
+      <p class="mt-2 text-sm font-medium text-court-100">
+        {% if week == lg.PLAYOFF_WEEK %}Week 8 · Playoffs{% else %}Week {{ week }} of {{ lg.PLAYOFF_WEEK }}{% endif %}{% if d %} · {{ d.strftime('%a, %b %-d') }}{% endif %}{% if lgr.venue %} · {{ lgr.venue }}{% endif %}
+      </p>
+      <ol class="mt-4 grid grid-cols-8 gap-1.5" aria-label="Season progress">
+        {% for w in range(1, lg.PLAYOFF_WEEK + 1) %}
+        {% set done = w < week or (ov.places and w == week) %}
+        <li class="h-2 rounded-full {{ 'bg-ball' if done else ('bg-ball/60 animate-pulse motion-reduce:animate-none' if w == week else 'bg-paper/20') }}" title="Week {{ w }}{{ ' (playoffs)' if w == lg.PLAYOFF_WEEK }}"></li>
+        {% endfor %}
+      </ol>
+      <div class="mt-1.5 flex justify-between text-[11px] font-semibold uppercase tracking-wide text-court-100/80"><span>Week 1</span><span>Playoffs</span></div>
+    {% else %}
+      <p class="mt-2 text-sm font-medium text-court-100">
+        {% if lgr.start_date %}Starts {{ week_date(lgr, 1).strftime('%a, %b %-d, %Y') }}{% else %}Start date to follow{% endif %}{% if lgr.venue %} · {{ lgr.venue }}{% endif %}
+      </p>
+    {% endif %}
+  </div>
+</section>
+<nav class="mt-3 grid grid-cols-3 gap-1 rounded-2xl bg-surface p-1 text-center text-sm font-bold shadow-sm ring-1 ring-slate-200 {{ 'sm:grid-cols-4' if lgr.is_open and not (ov and ov.weeks) }}" aria-label="League pages">
+  {% set tabs = [('home', 'Standings', url_for('league_home', league_id=lgr.id)),
+                 ('schedule', 'Schedule', url_for('league_schedule', league_id=lgr.id)),
+                 ('teams', 'Teams', url_for('league_teams', league_id=lgr.id))] %}
+  {% for key, label, href in tabs %}
+  <a href="{{ href }}" class="rounded-xl px-2 py-2.5 {{ 'bg-court-700 text-paper shadow' if tab == key else 'text-slate-600 hover:bg-court-50' }}" {{ 'aria-current=page' if tab == key }}>{{ label }}</a>
+  {% endfor %}
+  {% if lgr.is_open and not (ov and ov.weeks) %}
+  <a href="{{ url_for('league_join', league_id=lgr.id) }}" class="col-span-3 rounded-xl px-2 py-2.5 sm:col-span-1 {{ 'bg-court-700 text-paper shadow' if tab == 'join' else 'bg-ball/70 text-court-900 hover:bg-ball' }}">Sign up a team</a>
+  {% endif %}
+</nav>
+{%- endmacro %}
+
+{# One tie: two teams, games won, league points, and the four game scores on tap. #}
+{% macro tie_card(t, teams, lineups=none) -%}
+{% set A, B = teams.get(t.a), teams.get(t.b) %}
+{% set s = t.summary %}
+<details class="tie-card group rounded-2xl bg-surface shadow-sm ring-1 ring-slate-200 open:ring-court-600">
+  <summary class="block p-3 sm:p-4">
+    <div class="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-slate-500">
+      <span>Court {{ t.court }}{% if t.stage != 'regular' %} · <span class="text-court-700">{{ lg.STAGES[t.stage] }}</span>{% endif %}</span>
+      {% if s.complete %}<span class="text-court-700">Final</span>{% elif s.played %}<span class="text-amber-700">Game {{ s.played + 1 }} of 4</span>{% else %}<span>To play</span>{% endif %}
+    </div>
+    {% for side, T in (('a', A), ('b', B)) %}
+    {% set won = s.complete and t.winner and t.winner == t[side] %}
+    <div class="mt-2 flex items-center gap-3">
+      {{ team_badge(T, 'sm') }}
+      <span class="min-w-0 flex-1 truncate {{ 'font-extrabold' if won else 'font-semibold' }} {{ 'text-slate-500' if s.complete and not won }}">{{ T.name if T else 'To be decided' }}</span>
+      {% if s.played %}
+        <span class="w-10 text-right text-xl font-extrabold tabular-nums {{ 'text-slate-400' if s.complete and not won }}">{{ s['won_' ~ side] }}</span>
+        <span class="w-14 text-right text-xs font-semibold tabular-nums text-slate-500">{% if s.complete %}+{{ s['lp_' ~ side] }} pts{% endif %}</span>
+      {% endif %}
+    </div>
+    {% endfor %}
+    <div class="mt-2 flex items-center justify-center text-slate-400 group-open:rotate-180" aria-hidden="true">
+      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+    </div>
+  </summary>
+  <div class="border-t border-slate-200 px-3 pb-3 pt-2 sm:px-4">
+    <table class="w-full text-sm">
+      <thead><tr class="text-left text-[11px] uppercase tracking-wide text-slate-500"><th class="py-1 font-semibold">Game</th><th class="w-14 text-right font-semibold">{{ initials(A.name) if A else '' }}</th><th class="w-14 text-right font-semibold">{{ initials(B.name) if B else '' }}</th></tr></thead>
+      <tbody>
+      {% for g in lg.GAMES %}
+        {% set sc = t.games[loop.index0] %}
+        <tr class="border-t border-slate-100">
+          <td class="py-1.5">{{ lg.GAME_NAMES[g] }}
+            {% if lineups and lineups.get(t.id, {}).get(g) %}
+              {% set lu = lineups[t.id][g] %}
+              <div class="text-xs text-slate-500">{{ (lu.get(t.a) or []) | map(attribute='name') | join(' & ') }} <span class="text-slate-400">vs</span> {{ (lu.get(t.b) or []) | map(attribute='name') | join(' & ') }}</div>
+            {% endif %}
+          </td>
+          {% if sc %}
+          <td class="text-right font-bold tabular-nums {{ 'text-slate-400' if sc[0] < sc[1] }}">{{ sc[0] }}</td>
+          <td class="text-right font-bold tabular-nums {{ 'text-slate-400' if sc[1] < sc[0] }}">{{ sc[1] }}</td>
+          {% else %}<td class="text-right text-slate-400">–</td><td class="text-right text-slate-400">–</td>{% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if s.complete %}
+    <p class="mt-2 text-xs text-slate-500">Points scored {{ s.pts_a }}–{{ s.pts_b }}.{% if s.won_a == s.won_b and t.stage == 'regular' %} Split 2–2: {% if s.winner %}the bonus point goes to {{ (A if s.winner == 'a' else B).name }} on total points.{% else %}level totals, so no bonus point.{% endif %}{% endif %}{% if t.stage != 'regular' and not s.winner and t.decider %} {{ teams[t.decider].name }} won the deciding game.{% endif %}</p>
+    {% endif %}
+  </div>
+</details>
+{%- endmacro %}

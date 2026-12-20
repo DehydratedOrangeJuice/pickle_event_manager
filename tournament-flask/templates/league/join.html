@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, input_cls, btn_cls, card_cls with context %}
+{% from "league/_league.html" import league_header with context %}
+{% block title %}Sign up a team · {{ lgr.name }} · Pikol League{% endblock %}
+{% block content %}
+{{ league_header(lgr, none, tab) }}
+<h2 class="mt-5 text-2xl font-extrabold tracking-tight">Sign up a team</h2>
+<p class="mt-1 text-sm text-slate-600">
+  {{ lgr.roster_min }} to {{ lgr.roster_max }} players, at least {{ lgr.min_men }} men and {{ lgr.min_women }} women.
+  {% if lgr.fee %}Fee {{ lgr.fee | peso }} per team{% if lgr.fee_note %} ({{ lgr.fee_note }}){% endif %}, paid to the organizer.{% endif %}
+  The organizers approve each team; you'll get a reference code to check your status.
+</p>
+{% if not lgr.is_open %}
+  <p class="mt-4 rounded-lg bg-slate-200 px-4 py-3 text-sm font-medium">Team sign-up is closed.</p>
+{% else %}
+<form method="post" class="mt-5 space-y-6 {{ card_cls() }}" novalidate>
+  {{ csrf() }}
+  <div class="hidden" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+  <label class="block text-sm font-medium">Team name
+    <input name="team_name" required maxlength="60" value="{{ form.get('team_name', '') }}" class="{{ input_cls() }}">
+  </label>
+  <fieldset class="space-y-4">
+    <legend class="text-sm font-bold uppercase tracking-wide text-slate-500">Team contact</legend>
+    <p class="text-sm text-slate-600">One person the organizers can reach about the team. Email and number are not shown publicly.</p>
+    <label class="block text-sm font-medium">Name
+      <input name="contact_name" required maxlength="100" value="{{ form.get('contact_name', '') }}" class="{{ input_cls() }}" autocomplete="name">
+    </label>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class="block text-sm font-medium">Email
+        <input name="contact_email" type="email" required maxlength="254" value="{{ form.get('contact_email', '') }}" class="{{ input_cls() }}" autocomplete="email" inputmode="email">
+      </label>
+      <label class="block text-sm font-medium">Mobile number
+        <input name="contact_phone" type="tel" required maxlength="25" value="{{ form.get('contact_phone', '') }}" class="{{ input_cls() }}" autocomplete="tel" inputmode="tel" placeholder="0917 123 4567">
+      </label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend class="text-sm font-bold uppercase tracking-wide text-slate-500">Roster</legend>
+    <p class="mt-1 text-sm text-slate-600">Names only. Leave extra rows empty.</p>
+    <ol class="mt-3 space-y-2">
+      {% for i in range(1, lgr.roster_max + 1) %}
+      {% set g = form.get('player_gender_' ~ i, '') %}
+      <li class="flex items-center gap-2">
+        <span class="w-5 text-right text-xs font-bold text-slate-400">{{ i }}</span>
+        <input name="player_name_{{ i }}" maxlength="100" value="{{ form.get('player_name_' ~ i, '') }}" aria-label="Player {{ i }} name" placeholder="{{ 'Player name' if i == 1 }}" class="block w-full min-w-0 flex-1 rounded-lg border border-slate-300 bg-surface px-3 py-2.5 text-base shadow-sm focus:border-court-600 focus:outline-none focus:ring-2 focus:ring-court-600/30">
+        <span class="inline-flex shrink-0 overflow-hidden rounded-lg ring-1 ring-slate-300" role="radiogroup" aria-label="Player {{ i }}: man or woman">
+          {% for val, label in (('M', 'M'), ('F', 'F')) %}
+          <label class="cursor-pointer">
+            <input type="radio" name="player_gender_{{ i }}" value="{{ val }}" class="peer sr-only" {{ 'checked' if g == val }}>
+            <span class="block px-3.5 py-2.5 text-sm font-bold text-slate-500 peer-checked:bg-court-700 peer-checked:text-paper peer-focus-visible:ring-2 peer-focus-visible:ring-court-600">{{ label }}</span>
+          </label>
+          {% endfor %}
+        </span>
+      </li>
+      {% endfor %}
+    </ol>
+  </fieldset>
+  <label class="flex items-start gap-3 text-sm">
+    <input type="checkbox" name="consent" value="1" class="mt-0.5 h-5 w-5 rounded border-slate-300 text-court-700" {{ 'checked' if form.get('consent') }}>
+    <span>I agree that the organizers may keep these names and contact details to run the league, as described in the <a href="{{ url_for('privacy') }}" target="_blank" class="text-court-700 underline">privacy notice</a>. Every player on the roster knows they're being signed up.</span>
+  </label>
+  <button class="{{ btn_cls() }} w-full">Sign up and get our reference code</button>
+</form>
+{% endif %}
+{% endblock %}

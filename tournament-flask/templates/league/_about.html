@@ -1,0 +1,30 @@
+{% from "_contacts.html" import contact_buttons %}
+{# How the league works, prizes and the organizer. Shown under the main content. #}
+<section class="mt-6 grid gap-3 sm:grid-cols-2">
+  {% if lgr.prizes %}
+  <div class="rounded-2xl bg-surface p-5 shadow-sm ring-1 ring-slate-200">
+    <h2 class="flex items-center gap-2 text-lg font-extrabold tracking-tight">
+      <svg class="h-5 w-5 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>
+      Prizes</h2>
+    <ul class="mt-3 space-y-1.5 text-sm">
+      {% for line in lgr.prizes.splitlines() if line.strip() %}<li class="font-semibold">{{ line }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  <div class="rounded-2xl bg-surface p-5 shadow-sm ring-1 ring-slate-200">
+    <h2 class="text-lg font-extrabold tracking-tight">How it works</h2>
+    <ul class="mt-3 space-y-1.5 text-sm text-slate-700">
+      <li>{{ lg.TEAMS }} teams, {{ lg.PLAYOFF_WEEK }} weeks. Weeks 1–7: everyone plays everyone twice. Week 8: playoffs.</li>
+      <li>Game nights: check-in {{ lgr.checkin_time or '6:00 PM' }}, Round 1 {{ lgr.round1_time or '6:30 PM' }}, Round 2 {{ lgr.round2_time or '8:00 PM' }}.</li>
+      <li>Each tie is 4 games: Women's, Men's, Mixed A, Mixed B. To 11, win by 2, cap at 13.</li>
+      <li>Rosters: {{ lgr.roster_min }} to {{ lgr.roster_max }} players, at least {{ lgr.min_men }} men and {{ lgr.min_women }} women.</li>
+    </ul>
+  </div>
+  {% if lgr.organizer or lgr.organizer_contact %}
+  <div class="rounded-2xl bg-surface p-5 shadow-sm ring-1 ring-slate-200 sm:col-span-2">
+    <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Organized by</p>
+    <p class="mt-1 text-lg font-extrabold">{{ lgr.organizer or 'The organizers' }}</p>
+    {% if lgr.organizer_contact %}<div class="mt-3">{{ contact_buttons(lgr.organizer_contact) }}</div>{% endif %}
+  </div>
+  {% endif %}
+</section>

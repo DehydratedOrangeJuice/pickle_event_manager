@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Leagues · Pikol Bacolod Events{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-extrabold tracking-tight">Leagues</h1>
+{% if leagues %}
+<ul class="mt-4 space-y-3">
+  {% for l in leagues %}
+  <li><a href="{{ url_for('league_home', league_id=l.id) }}" class="league-hero block rounded-2xl p-5 text-paper shadow">
+    <span class="text-xs font-bold uppercase tracking-[0.2em] text-ball">Pikol League</span>
+    <span class="mt-1 block text-xl font-extrabold">{{ l.name }}</span>
+    <span class="block text-sm text-court-100">{{ l.venue or '' }}</span></a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="mt-4 text-slate-600">No league is running right now.</p>
+{% endif %}
+{% endblock %}

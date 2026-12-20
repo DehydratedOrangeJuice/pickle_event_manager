@@ -796,6 +796,10 @@ def add_league(name, **vals):
         return c.execute(insert(leagues).values(name=name, created_at=now(), **vals)
                          ).inserted_primary_key[0]
 
+def has_public_league():
+    with engine().connect() as c:
+        return c.execute(select(leagues.c.id).where(leagues.c.is_public == 1).limit(1)).first() is not None
+
 def get_league(league_id):
     with engine().connect() as c:
         return _row(c, leagues, league_id)

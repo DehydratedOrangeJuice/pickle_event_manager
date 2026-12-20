@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "league/_league.html" import team_badge, league_header with context %}
+{% block title %}Teams · {{ lgr.name }} · Pikol League{% endblock %}
+{% block content %}
+{{ league_header(lgr, ov, tab) }}
+{% set rank = {} %}{% for r in ov.standings %}{% set _ = rank.update({r.team: r}) %}{% endfor %}
+{% if ov.team_list %}
+<div class="mt-5 grid gap-3 sm:grid-cols-2">
+  {% for t in ov.team_list %}
+  <details class="group rounded-2xl bg-surface shadow-sm ring-1 ring-slate-200 open:ring-court-600">
+    <summary class="flex items-center gap-3 p-4">
+      {{ team_badge(t, 'lg') }}
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-lg font-extrabold tracking-tight">{{ t.name }}</span>
+        <span class="block text-xs text-slate-500">{% if t.num %}Team {{ t.num }} · {% endif %}{{ t.players | length }} players{% if ov.weeks %} · #{{ rank[t.id].rank }} with {{ rank[t.id].points }} pts{% endif %}</span>
+      </span>
+      <span class="text-slate-400 group-open:rotate-180" aria-hidden="true">▾</span>
+    </summary>
+    <ul class="grid grid-cols-2 gap-x-4 gap-y-1 border-t border-slate-200 px-4 py-3 text-sm">
+      {% for p in t.players %}<li class="flex items-center gap-2"><span class="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold {{ 'bg-sky-100 text-sky-800' if p.gender == 'M' else 'bg-rose-100 text-rose-800' }}">{{ p.gender }}</span>{{ p.name }}</li>{% endfor %}
+    </ul>
+  </details>
+  {% endfor %}
+</div>
+{% else %}
+<p class="mt-5 rounded-2xl bg-surface p-5 text-sm text-slate-600 ring-1 ring-slate-200">No teams approved yet.</p>
+{% endif %}
+{% endblock %}
