@@ -131,7 +131,8 @@ def register(app, admin_required, register_limiter):
             register_limiter.hit(ip)
             ref, err = db.register_league_team(
                 league_id, form.get("team_name"), form.get("contact_name"),
-                form.get("contact_email"), form.get("contact_phone"), forms.league_roster(form))
+                form.get("contact_email"), form.get("contact_phone"),
+                forms.league_roster(form, forms.roster_rows(lgr)))
             if err:
                 flash(err, "error")
                 return render_template("league/join.html", lgr=lgr, form=form, tab="join"), 400
@@ -200,7 +201,7 @@ def register(app, admin_required, register_limiter):
             "league/admin.html", lgr=lgr, ov=ov, tab=tab, week=week, all_teams=all_teams,
             by_status={s: [t for t in all_teams if t["status"] == s] for s in db.TEAM_STATUSES},
             lineups=db.tie_lineups(league_id) if tab == "scores" else {},
-            roster_rows=forms.ROSTER_ROWS)
+            roster_rows=forms.roster_rows(lgr))
 
     @app.post("/admin/league/<int:league_id>")
     @admin_required
@@ -226,11 +227,11 @@ def register(app, admin_required, register_limiter):
     @app.post("/admin/league/<int:league_id>/teams")
     @admin_required
     def admin_add_league_team(league_id):
-        _league_or_404(league_id)
+        lgr = _league_or_404(league_id)
         f = request.form
         _, err = db.register_league_team(
             league_id, f.get("team_name"), f.get("contact_name"), f.get("contact_email"),
-            f.get("contact_phone"), forms.league_roster(f), by_admin=True,
+            f.get("contact_phone"), forms.league_roster(f, forms.roster_rows(lgr)), by_admin=True,
             confirm=bool(f.get("confirm")))
         _done(err, "Team added.")
         return _back(league_id, "teams", "" if err else "#teams-list")
@@ -327,7 +328,7 @@ def register(app, admin_required, register_limiter):
     @admin_required
     def admin_league_deciders(league_id):
         _league_or_404(league_id)
-        order = [i for i in (_int(x, 0) for x in request.form.getlist("winner")) if i]
+        order = [i for i in (_int(x, 0) for x in request.form.getlist("winner")[:lg.TEAMS]) if i]
         err = db.set_league_deciders(league_id, order)
         _done(err, "Deciding games saved.")
         return _back(league_id, "standings")

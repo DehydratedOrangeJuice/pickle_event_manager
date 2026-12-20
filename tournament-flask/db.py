@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import (create_engine, MetaData, Table, Column, Index, Integer, String, Text,
                         DateTime, LargeBinary, ForeignKey, select, update, insert, delete, func, or_,
-                        inspect, text)
+                        inspect, text, CheckConstraint)
 
 import brackets as bk
 import league as lg
@@ -717,8 +717,9 @@ GENDERS = ("M", "F")
 TEAM_STATUSES = ("pending", "confirmed", "rejected", "withdrawn")
 MAX_LEAGUE_SIGNUPS = 24   # spam guard: pending + confirmed teams one league takes
 LOGO_PREFIX = "logo"      # team logo assets are named "logo:<team id>"
+MAX_ROSTER = 20   # most players a league roster can have (form rows follow roster_max)
 LEAGUE_DEFAULTS = {"roster_min": 6, "roster_max": 10, "min_men": 3, "min_women": 3,
-                   "checkin_time": "6:00 PM", "round1_time": "6:30 PM", "round2_time": "8:15 PM"}
+                   "checkin_time": "6:00 PM", "round1_time": "6:30 PM", "round2_time": "8:00 PM"}
 leagues = Table("leagues", meta,
     Column("id", Integer, primary_key=True),
     Column("name", String(200), nullable=False),
@@ -735,7 +736,14 @@ leagues = Table("leagues", meta,
     Column("is_public", Integer, default=0),          # shown on /league
     Column("is_open", Integer, default=0),            # team sign-up open
     Column("deciders", Text),                         # team ids in deciding-game order, "4,7"
-    Column("created_at", DateTime))
+    Column("created_at", DateTime),
+    # Last line of defence; forms.league_form gives the friendly messages.
+    CheckConstraint("is_public IN (0, 1) AND is_open IN (0, 1)", name="ck_leagues_flags"),
+    CheckConstraint(f"roster_min BETWEEN 1 AND {MAX_ROSTER} AND roster_max BETWEEN 1 AND {MAX_ROSTER}"
+                    " AND roster_min <= roster_max", name="ck_leagues_roster"),
+    CheckConstraint(f"min_men BETWEEN 0 AND {MAX_ROSTER} AND min_women BETWEEN 0 AND {MAX_ROSTER}"
+                    " AND min_men + min_women <= roster_max", name="ck_leagues_genders"),
+    CheckConstraint("fee BETWEEN 0 AND 10000000", name="ck_leagues_fee"))
 league_teams = Table("league_teams", meta,
     Column("id", Integer, primary_key=True),
     Column("league_id", ForeignKey("leagues.id"), nullable=False),
@@ -748,6 +756,9 @@ league_teams = Table("league_teams", meta,
     Column("paid1", Integer, default=0), Column("paid2", Integer, default=0),  # fee instalments
     Column("note", Text),                             # organizer's note, admin only
     Column("created_at", DateTime),
+    CheckConstraint("status IN ('pending', 'confirmed', 'rejected', 'withdrawn')", name="ck_league_teams_status"),
+    CheckConstraint(f"num BETWEEN 1 AND {lg.TEAMS}", name="ck_league_teams_num"),
+    CheckConstraint("paid1 IN (0, 1) AND paid2 IN (0, 1)", name="ck_league_teams_paid"),
     Index("ux_league_teams_num", "league_id", "num", unique=True),
     Index("ix_league_teams_league", "league_id"))
 league_players = Table("league_players", meta,
@@ -755,6 +766,7 @@ league_players = Table("league_players", meta,
     Column("team_id", ForeignKey("league_teams.id"), nullable=False),
     Column("name", String(100), nullable=False),
     Column("gender", String(1), nullable=False),      # M | F
+    CheckConstraint("gender IN ('M', 'F')", name="ck_league_players_gender"),
     Index("ix_league_players_team", "team_id"))
 _GAME_COLS = [f"{g.lower()}_{s}" for g in lg.GAMES for s in ("a", "b")]
 league_ties = Table("league_ties", meta,
@@ -766,12 +778,15 @@ league_ties = Table("league_ties", meta,
     Column("team_a", Integer), Column("team_b", Integer),  # league_teams.id; playoff round 2 fills in
     *[Column(name, Integer) for name in _GAME_COLS],  # points per game, None = not played yet
     Column("decider", Integer),                       # team that won a deciding game (playoffs)
+    *[CheckConstraint(f"{name} BETWEEN 0 AND {lg.CAP}", name=f"ck_league_ties_{name}") for name in _GAME_COLS],
+    CheckConstraint(f"week BETWEEN 1 AND {lg.PLAYOFF_WEEK}", name="ck_league_ties_week"),
     Index("ux_league_ties_slot", "league_id", "week", "round", "court", unique=True))
 # Who played each game, kept for disputes: two players per side per game (optional).
 league_lineups = Table("league_lineups", meta,
     Column("id", Integer, primary_key=True),
     Column("tie_id", ForeignKey("league_ties.id"), nullable=False),
     Column("game", String(2), nullable=False),        # league.GAMES
+    CheckConstraint("game IN (" + ", ".join(f"'{g}'" for g in lg.GAMES) + ")", name="ck_league_lineups_game"),
     Column("team_id", Integer, nullable=False),
     Column("player_id", Integer, nullable=False),
     Index("ix_league_lineups_tie", "tie_id"))
@@ -781,7 +796,9 @@ league_deductions = Table("league_deductions", meta,
     Column("team_id", Integer, nullable=False),
     Column("week", Integer, nullable=False),
     Column("points", Integer, nullable=False),
-    Column("note", String(200)))
+    Column("note", String(200)),
+    CheckConstraint(f"week BETWEEN 1 AND {lg.PLAYOFF_WEEK} AND points BETWEEN 1 AND 10",
+                    name="ck_league_deductions_range"))
 
 LEAGUE_FIELDS = ("name", "start_date", "venue", "checkin_time", "round1_time", "round2_time",
                  "roster_min", "roster_max", "min_men", "min_women", "fee", "fee_note", "prizes",

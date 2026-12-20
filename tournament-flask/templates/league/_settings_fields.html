@@ -11,14 +11,14 @@
 <div class="grid grid-cols-3 gap-2 sm:col-span-2">
   {% for key, label, d in (('checkin_time', 'Check-in', '6:00 PM'), ('round1_time', 'Round 1', '6:30 PM'), ('round2_time', 'Round 2', '8:00 PM')) %}
   <label class="block text-sm font-medium">{{ label }}
-    <input name="{{ key }}" maxlength="20" value="{{ f.get(key) or d }}" class="{{ input_cls() }}">
+    <input name="{{ key }}" maxlength="20" placeholder="{{ d }}" value="{{ f.get(key) or d }}" class="{{ input_cls() }}">
   </label>
   {% endfor %}
 </div>
 <div class="grid grid-cols-2 gap-2 sm:col-span-2 sm:grid-cols-4">
   {% for key, label, d in (('roster_min', 'Min players', 6), ('roster_max', 'Max players', 10), ('min_men', 'Min men', 3), ('min_women', 'Min women', 3)) %}
   <label class="block text-sm font-medium">{{ label }}
-    <input name="{{ key }}" type="number" min="0" max="30" value="{{ f.get(key) if f.get(key) not in (none, '') else d }}" class="{{ input_cls() }}">
+    <input name="{{ key }}" type="number" min="{{ 1 if key.startswith('roster') else 0 }}" max="20" value="{{ f.get(key) if f.get(key) not in (none, '') else d }}" class="{{ input_cls() }}">
   </label>
   {% endfor %}
 </div>

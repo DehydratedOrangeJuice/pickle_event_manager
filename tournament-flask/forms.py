@@ -1,4 +1,5 @@
 """Reading and checking what the forms send. Each checker returns (values, None) or (None, message)."""
+import re
 from datetime import date
 
 from flask import flash, request
@@ -107,10 +108,10 @@ def league_form(f):
         "checkin_time": clean(f.get("checkin_time"), 20) or None,
         "round1_time": clean(f.get("round1_time"), 20) or None,
         "round2_time": clean(f.get("round2_time"), 20) or None,
-        "roster_min": to_int(f.get("roster_min"), None, 1, 30),
-        "roster_max": to_int(f.get("roster_max"), None, 1, 30),
-        "min_men": to_int(f.get("min_men"), None, 0, 30),
-        "min_women": to_int(f.get("min_women"), None, 0, 30),
+        "roster_min": to_int(f.get("roster_min"), None, 1, MAX_ROSTER),
+        "roster_max": to_int(f.get("roster_max"), None, 1, MAX_ROSTER),
+        "min_men": to_int(f.get("min_men"), None, 0, MAX_ROSTER),
+        "min_women": to_int(f.get("min_women"), None, 0, MAX_ROSTER),
         "fee": to_int(f.get("fee") or 0, None, 0, 10_000_000),
         "fee_note": clean(f.get("fee_note"), 300, multiline=True) or None,
         "prizes": clean(f.get("prizes"), 500, multiline=True) or None,
@@ -126,11 +127,17 @@ def league_form(f):
         return None, "Give the league a name."
     if vals["start_date"]:
         try:
-            date.fromisoformat(vals["start_date"])
+            d = date.fromisoformat(vals["start_date"])
         except ValueError:
+            d = None
+        if not d or not DATE_RE.match(vals["start_date"]) or not 2000 <= d.year <= 2100:
             return None, "Pick the week 1 date from the calendar."
+        vals["start_date"] = d.isoformat()
+    for key, label in (("checkin_time", "Check-in"), ("round1_time", "Round 1"), ("round2_time", "Round 2")):
+        if vals[key] and not TIME_RE.match(vals[key]):
+            return None, f"{label} time: write it like 6:30 PM."
     if None in (vals["roster_min"], vals["roster_max"], vals["min_men"], vals["min_women"]):
-        return None, "Roster sizes are whole numbers from 1 to 30."
+        return None, f"Roster sizes are whole numbers from 1 to {MAX_ROSTER} (0 is fine for men and women)."
     if vals["roster_min"] > vals["roster_max"]:
         return None, "The roster minimum can't be above the maximum."
     if vals["min_men"] + vals["min_women"] > vals["roster_max"]:
@@ -160,15 +167,25 @@ def league_tie(f):
     return games, None
 
 
+def roster_rows(lgr):
+    """How many player rows the sign-up forms show (and read): the league's roster maximum."""
+    return max(1, min(MAX_ROSTER, (lgr or {}).get("roster_max") or ROSTER_ROWS))
+
+
 def league_roster(f, rows=None):
     """The roster rows of the team sign-up form: player_name_<n> and player_gender_<n>.
-    Returns [(name, gender)]; db.register_league_team checks names, genders and counts."""
+    Returns [(name, gender)]; db.register_league_team checks names, genders and counts.
+    Rows past `rows` are ignored, so pass roster_rows(league) to read every row shown."""
     rows = rows or ROSTER_ROWS
     return [(f.get(f"player_name_{i}", ""), f.get(f"player_gender_{i}", ""))
             for i in range(1, rows + 1)]
 
 
-ROSTER_ROWS = 10   # rows on the sign-up form (the league's roster maximum caps the count)
+ROSTER_ROWS = 10   # default rows on the sign-up form
+MAX_ROSTER = db.MAX_ROSTER
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")   # what <input type="date"> sends
+# A shown-only game time: 6:30 PM, 6:30pm, 18:30, 7 PM.
+TIME_RE = re.compile(r"^(?:[01]?\d|2[0-3])(?::[0-5]\d)?\s?(?:[AaPp]\.?\s?[Mm]\.?)?$")
 
 
 def league_lineup(f):

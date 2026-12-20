@@ -8,7 +8,8 @@ JUNK = ["", "0", "-1", "1", "2", "3", "99999999999999999999", "abc", "\x00", "<s
         "extend", "clear", "score", "bank_transfer", "in_person", "single_elim", "double_elim", "round_robin",
         "double_round_robin", "11", "12-10",
         "doubles", "singles", "M", "F", "2027-01-08", "withdrawn", "add_player", "remove_player",
-        "edit", "delete", "logo", "status", "teams", "scores", "standings", "13", "8"]
+        "edit", "delete", "logo", "status", "teams", "scores", "standings", "13", "8", "6:30 PM",
+        "25:99", "2027-W10-5", "20", "21"]
 FIELDS = ["name", "event_date", "venue", "hold_hours", "organizer", "organizer_contact", "payment_mode",
           "payment_note", "is_open", "cap", "fee", "format", "division_id", "p1_name", "p2_name",
           "contact_email", "contact_phone", "paid", "note", "action", "hours", "event_id", "div_filter",
@@ -16,7 +17,8 @@ FIELDS = ["name", "event_date", "venue", "hold_hours", "organizer", "organizer_c
           "password", "team_name", "contact_name", "player_name_1", "player_gender_1", "player_name_2",
           "player_gender_2", "wd_a", "wd_b", "md_a", "xa_b", "decider", "has_lineup", "lu_wd_a_1",
           "lu_xa_b_2", "team_id", "week", "points", "deduction_id", "player_id", "gender", "start_date",
-          "roster_min", "roster_max", "min_men", "min_women", "is_public", "prizes", "fee_note"]
+          "roster_min", "roster_max", "min_men", "min_women", "is_public", "prizes", "fee_note",
+          "round1_time", "round2_time", "checkin_time", "player_name_11", "player_gender_11", "paid1", "paid2"]
 IDS = ["1", "2", "3", "5", "50", "0", "2147483647"]
 
 
