@@ -1299,6 +1299,8 @@ def _check_lineups(c, t, lineups):
             ids = [i for i in (lineups.get(kind) or {}).get(side) or [] if i]
             if not ids:
                 continue
+            if len(ids) == 1:
+                return None, f"{lg.GAME_NAMES[kind]}: pick both players, or leave both empty."
             name = lg.GAME_NAMES[kind]
             if len(ids) != 2 or ids[0] == ids[1]:
                 return None, f"{name}: pick two different players for each team."

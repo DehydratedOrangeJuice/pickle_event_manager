@@ -62,9 +62,9 @@ def has_upload():
     return bool(f and f.filename)
 
 
-def read_image_upload():
-    """The uploaded `qr` file's bytes if it is a real PNG/JPEG/GIF/WebP under 2 MB, else None."""
-    f = request.files.get("qr")
+def read_image_upload(field="qr"):
+    """The uploaded file's bytes if it is a real PNG/JPEG/GIF/WebP under 2 MB, else None."""
+    f = request.files.get(field)
     if not f or not f.filename:
         flash("Choose an image file first.", "error")
         return None
@@ -115,7 +115,7 @@ def league_form(f):
         "fee_note": clean(f.get("fee_note"), 300, multiline=True) or None,
         "prizes": clean(f.get("prizes"), 500, multiline=True) or None,
         "organizer": clean(f.get("organizer")) or None,
-        "organizer_contact": contacts.join(clean(v, contacts.MAX_LEN, multiline=True)
+        "organizer_contact": contacts.join(clean(v, 1200, multiline=True)
                                            for v in (f.getlist("organizer_contact")
                                                      if hasattr(f, "getlist")
                                                      else [f.get("organizer_contact", "")])) or None,
@@ -168,3 +168,14 @@ def league_roster(f, rows=None):
 
 
 ROSTER_ROWS = 10   # rows on the sign-up form (the league's roster maximum caps the count)
+
+
+def league_lineup(f):
+    """Lineup selects from a tie card: lu_<game>_<side>_<1|2> hold player ids.
+    Returns {game: {"a": [ids], "b": [ids]}}; db.record_tie checks them."""
+    out = {}
+    for kind in lg.GAMES:
+        out[kind] = {side: [i for i in (to_int(f.get(f"lu_{kind.lower()}_{side}_{n}"), 0, 0, validate.MAX_ID)
+                                        for n in (1, 2)) if i]
+                     for side in ("a", "b")}
+    return out

@@ -1,7 +1,7 @@
 {# League building blocks: team badge (logo or coloured initials), the league header with its
    tabs, and the tie card used on the home, schedule and admin pages. #}
 {% macro team_badge(t, size='md') -%}
-  {%- set dims = {'sm': 'h-7 w-7 text-[11px]', 'md': 'h-10 w-10 text-sm', 'lg': 'h-14 w-14 text-lg'}[size] -%}
+  {%- set dims = {'sm': 'h-7 w-7 text-[11px]', 'md': 'h-10 w-10 text-sm', 'row': 'h-12 w-12 text-base', 'lg': 'h-14 w-14 text-lg', 'xl': 'h-20 w-20 text-2xl sm:h-24 sm:w-24'}[size] -%}
   {%- if t and t.has_logo -%}
   <img src="{{ url_for('league_logo', team_id=t.id) }}" alt="" class="{{ dims }} shrink-0 rounded-full bg-white object-cover ring-2 ring-surface">
   {%- else -%}

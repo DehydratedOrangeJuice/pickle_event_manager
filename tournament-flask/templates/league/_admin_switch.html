@@ -1,0 +1,6 @@
+{# Admin: switch between tournaments (events) and leagues. #}
+<nav class="grid grid-cols-2 gap-1 rounded-2xl bg-surface p-1 text-center text-sm font-bold shadow-sm ring-1 ring-slate-200" aria-label="Admin sections">
+  {% set on = request.path.startswith('/admin/league') %}
+  <a href="{{ url_for('admin_home') }}" class="rounded-xl py-2.5 {{ 'text-slate-600 hover:bg-court-50' if on else 'bg-court-700 text-paper shadow' }}">Events</a>
+  <a href="{{ url_for('admin_leagues') }}" class="rounded-xl py-2.5 {{ 'bg-court-700 text-paper shadow' if on else 'text-slate-600 hover:bg-court-50' }}">Leagues</a>
+</nav>

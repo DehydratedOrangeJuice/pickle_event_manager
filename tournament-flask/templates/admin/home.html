@@ -2,7 +2,8 @@
 {% from "_macros.html" import csrf, input_cls, btn_cls, card_cls, tile_cls, date_tile with context %}
 {% block title %}Admin · Pikol Bacolod Events{% endblock %}
 {% block content %}
-<div class="flex items-center justify-between gap-2">
+{% include "league/_admin_switch.html" %}
+<div class="mt-4 flex items-center justify-between gap-2">
   <h1 class="text-2xl font-extrabold tracking-tight">Events</h1>
   <a href="#new-event" class="{{ btn_cls() }}">+ New event</a>
 </div>

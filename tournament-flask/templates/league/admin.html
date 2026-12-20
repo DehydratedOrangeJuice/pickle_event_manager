@@ -1,0 +1,394 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, input_cls, btn_cls, card_cls, back_cls with context %}
+{% from "league/_league.html" import team_badge, tie_card with context %}
+{% block title %}{{ lgr.name }} · Admin · Pikol Bacolod Events{% endblock %}
+{% block width %}max-w-4xl{% endblock %}
+{% block content %}
+{% set warn_ring = 'bg-amber-50 ring-2 ring-amber-300' %}
+{% set pending = by_status.pending %}
+{% set approved = by_status.confirmed %}
+{% set small_input = 'block w-full rounded-lg border border-slate-300 bg-surface px-2 py-2 text-base shadow-sm focus:border-court-600 focus:outline-none focus:ring-2 focus:ring-court-600/30' %}
+
+<a href="{{ url_for('admin_leagues') }}" class="{{ back_cls() }}"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>All leagues</span></a>
+<div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+  <div>
+    <h1 class="text-2xl font-extrabold tracking-tight">{{ lgr.name }}</h1>
+    <p class="text-sm text-slate-600">{{ 'Public' if lgr.is_public else 'Hidden from the public site' }} · Team sign-up {{ 'open' if lgr.is_open else 'closed' }}{% if lgr.start_date %} · Week 1 {{ week_date(lgr, 1).strftime('%b %-d, %Y') }}{% endif %}</p>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    <a href="{{ url_for('league_home', league_id=lgr.id) }}" class="{{ btn_cls('secondary') }}" target="_blank">Public page</a>
+    <a href="#settings" class="{{ btn_cls('secondary') }}">Settings</a>
+  </div>
+</div>
+
+{# ---- Settings: hidden until the Settings button opens it ---- #}
+<section id="settings" data-panel class="scroll-mt-4 mt-4 {{ card_cls() }}">
+  <div class="flex items-center justify-between gap-2">
+    <h2 class="text-lg font-bold">League settings</h2>
+    <a href="#" data-close class="{{ btn_cls('secondary') }}">Close</a>
+  </div>
+  <form method="post" action="{{ url_for('admin_update_league', league_id=lgr.id) }}" class="mt-4 grid gap-4 sm:grid-cols-2">
+    {{ csrf() }}
+    {% with f = lgr %}{% include "league/_settings_fields.html" %}{% endwith %}
+    <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Save league</button></div>
+  </form>
+  <form method="post" action="{{ url_for('admin_delete_league', league_id=lgr.id) }}" class="mt-6 border-t border-slate-200 pt-4">
+    {{ csrf() }}
+    <p class="text-sm font-semibold text-red-700">Delete this league with its teams, schedule and scores</p>
+    <div class="mt-2 flex flex-wrap gap-2">
+      <input name="confirm" placeholder="Type the league name" class="{{ small_input }} max-w-xs">
+      <button class="{{ btn_cls('danger') }}">Delete league</button>
+    </div>
+  </form>
+</section>
+
+{# ---- At a glance ---- #}
+<div class="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+  <a href="{{ url_for('admin_league', league_id=lgr.id, tab='teams') }}#waiting" class="rounded-xl p-3 {{ warn_ring if pending else 'bg-surface ring-1 ring-slate-200' }}">
+    <div class="text-2xl font-extrabold {{ 'text-amber-800' if pending }}">{{ pending | length }}</div>
+    <div class="text-xs font-semibold text-slate-600">waiting for approval</div>
+  </a>
+  <a href="{{ url_for('admin_league', league_id=lgr.id, tab='teams') }}#teams-list" class="rounded-xl bg-surface p-3 ring-1 ring-slate-200">
+    <div class="text-2xl font-extrabold">{{ approved | length }}<span class="text-base text-slate-500">/{{ lg.TEAMS }}</span></div>
+    <div class="text-xs font-semibold text-slate-600">teams approved</div>
+  </a>
+  <a href="{{ url_for('admin_league', league_id=lgr.id, tab='scores') }}" class="rounded-xl bg-surface p-3 ring-1 ring-slate-200">
+    <div class="text-2xl font-extrabold">{{ ov.regular_done }}<span class="text-base text-slate-500">/{{ ov.regular_total or 56 }}</span></div>
+    <div class="text-xs font-semibold text-slate-600">ties played</div>
+  </a>
+</div>
+
+{# ---- Tabs ---- #}
+<nav class="mt-4 grid grid-cols-3 gap-1 rounded-2xl bg-surface p-1 text-center text-sm font-bold shadow-sm ring-1 ring-slate-200">
+  {% for key, label in (('teams', 'Teams'), ('scores', 'Scores'), ('standings', 'Standings')) %}
+  <a href="{{ url_for('admin_league', league_id=lgr.id, tab=key) }}" class="rounded-xl py-2.5 {{ 'bg-court-700 text-paper shadow' if tab == key else 'text-slate-600 hover:bg-court-50' }}">{{ label }}{% if key == 'teams' and pending %} <span class="ml-1 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-amber-400 px-1.5 text-xs font-bold text-amber-950">{{ pending | length }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+
+{# ================================================================ TEAMS #}
+{% if tab == 'teams' %}
+{% macro team_card(t) %}
+<li id="team-{{ t.id }}" class="scroll-mt-4 rounded-2xl p-4 shadow-sm {{ warn_ring if t.status == 'pending' else 'bg-surface ring-1 ring-slate-200' }}">
+  <div class="flex flex-wrap items-start gap-3">
+    {{ team_badge(t) }}
+    <div class="min-w-0 flex-1">
+      <div class="font-extrabold">{% if t.num %}<span class="text-slate-500">#{{ t.num }}</span> {% endif %}{{ t.name }}</div>
+      <div class="text-xs text-slate-600">{{ t.contact_name or 'No contact' }}{% if t.contact_phone %} · <a class="underline" href="tel:{{ t.contact_phone }}">{{ t.contact_phone | phone }}</a>{% endif %}{% if t.contact_email %} · <a class="underline" href="mailto:{{ t.contact_email }}">{{ t.contact_email }}</a>{% endif %}</div>
+      <div class="mt-1 flex flex-wrap gap-1.5 text-xs font-semibold">
+        <span class="rounded-full bg-slate-200 px-2 py-0.5 font-mono">{{ t.ref }}</span>
+        {% if t.status == 'confirmed' %}
+        <span class="rounded-full px-2 py-0.5 {{ 'bg-court-100 text-court-800' if t.paid1 else 'bg-amber-100 text-amber-800' }}">1st payment {{ 'paid' if t.paid1 else 'due' }}</span>
+        <span class="rounded-full px-2 py-0.5 {{ 'bg-court-100 text-court-800' if t.paid2 else 'bg-slate-200 text-slate-700' }}">2nd payment {{ 'paid' if t.paid2 else 'due' }}</span>
+        {% endif %}
+        {% for p in t.problems %}<span class="rounded-full bg-red-100 px-2 py-0.5 text-red-800">{{ p }}</span>{% endfor %}
+      </div>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      {% if t.status == 'pending' %}
+      <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="status"><button name="status" value="confirmed" class="{{ btn_cls('primary', 'sm') }}">Approve</button></form>
+      <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="status"><button name="status" value="rejected" class="{{ btn_cls('danger', 'sm') }}">Reject</button></form>
+      {% endif %}
+      <a href="#edit-{{ t.id }}" class="{{ btn_cls('secondary', 'sm') }}">Edit</a>
+    </div>
+  </div>
+  <ul class="mt-3 flex flex-wrap gap-1.5 text-sm">
+    {% for p in t.players %}<li class="rounded-lg bg-slate-100 px-2 py-1"><span class="text-xs font-bold {{ 'text-sky-700' if p.gender == 'M' else 'text-rose-700' }}">{{ p.gender }}</span> {{ p.name }}</li>{% endfor %}
+  </ul>
+  {% if t.note %}<p class="mt-2 text-xs text-slate-600">Note: {{ t.note }}</p>{% endif %}
+
+  <div id="edit-{{ t.id }}" data-panel class="mt-4 space-y-4 border-t border-slate-200 pt-4">
+    <div class="flex items-center justify-between"><h3 class="font-bold">Edit {{ t.name }}</h3><a href="#" data-close class="{{ btn_cls('secondary', 'sm') }}">Close</a></div>
+    <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}" class="grid gap-3 sm:grid-cols-2">
+      {{ csrf() }}<input type="hidden" name="action" value="edit">
+      <label class="block text-sm font-medium">Team name<input name="team_name" value="{{ t.name }}" maxlength="60" class="{{ input_cls() }}"></label>
+      <label class="block text-sm font-medium">Contact name<input name="contact_name" value="{{ t.contact_name or '' }}" maxlength="100" class="{{ input_cls() }}"></label>
+      <label class="block text-sm font-medium">Contact email<input name="contact_email" value="{{ t.contact_email or '' }}" maxlength="254" class="{{ input_cls() }}"></label>
+      <label class="block text-sm font-medium">Contact phone<input name="contact_phone" value="{{ (t.contact_phone or '') | phone }}" maxlength="25" class="{{ input_cls() }}"></label>
+      <div class="flex flex-wrap gap-4 sm:col-span-2">
+        <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" name="paid1" value="1" class="h-5 w-5 rounded" {{ 'checked' if t.paid1 }}> 1st payment received</label>
+        <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" name="paid2" value="1" class="h-5 w-5 rounded" {{ 'checked' if t.paid2 }}> 2nd payment received</label>
+      </div>
+      <label class="block text-sm font-medium sm:col-span-2">Note (admin only)<textarea name="note" rows="2" maxlength="500" class="{{ input_cls() }}">{{ t.note or '' }}</textarea></label>
+      <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Save team</button></div>
+    </form>
+    <div>
+      <h4 class="text-sm font-bold">Roster</h4>
+      <ul class="mt-2 space-y-1">
+        {% for p in t.players %}
+        <li class="flex items-center justify-between gap-2 text-sm"><span><span class="text-xs font-bold">{{ p.gender }}</span> {{ p.name }}</span>
+          <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="remove_player"><input type="hidden" name="player_id" value="{{ p.id }}"><button class="text-xs font-semibold text-red-700 hover:underline">Remove</button></form>
+        </li>
+        {% endfor %}
+      </ul>
+      <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}" class="mt-2 flex flex-wrap gap-2">
+        {{ csrf() }}<input type="hidden" name="action" value="add_player">
+        <input name="name" maxlength="100" placeholder="Player name" aria-label="New player name" class="{{ small_input }} min-w-0 flex-1">
+        <select name="gender" aria-label="Man or woman" class="{{ small_input }} w-20"><option value="M">M</option><option value="F">F</option></select>
+        <button class="{{ btn_cls('secondary') }}">+ Player</button>
+      </form>
+    </div>
+    <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2">
+      {{ csrf() }}<input type="hidden" name="action" value="logo">
+      <span class="text-sm font-bold">Logo</span>
+      <input type="file" name="logo" accept="image/png,image/jpeg,image/gif,image/webp" class="text-sm">
+      <button class="{{ btn_cls('secondary', 'sm') }}">Upload</button>
+      {% if t.has_logo %}<button name="remove" value="1" class="{{ btn_cls('danger', 'sm') }}">Remove</button>{% endif %}
+    </form>
+    <div class="flex flex-wrap gap-2 border-t border-slate-200 pt-3">
+      {% for st, label in (('pending', 'Move back to waiting'), ('confirmed', 'Approve'), ('withdrawn', 'Mark withdrawn'), ('rejected', 'Reject')) if st != t.status %}
+      <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="status"><button name="status" value="{{ st }}" class="{{ btn_cls('secondary', 'sm') }}">{{ label }}</button></form>
+      {% endfor %}
+      <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="delete"><button class="{{ btn_cls('danger', 'sm') }}">Delete team</button></form>
+    </div>
+  </div>
+</li>
+{% endmacro %}
+
+{# Schedule: make it once 8 teams are approved #}
+<section class="mt-4 {{ card_cls() }}">
+  {% if ov.weeks %}
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <p class="text-sm"><strong>Schedule made.</strong> Team numbers are fixed. Enter scores on the Scores tab.</p>
+    <a href="#remove-schedule" class="{{ btn_cls('secondary', 'sm') }}">Remove schedule</a>
+  </div>
+  <form id="remove-schedule" data-panel method="post" action="{{ url_for('admin_league_schedule', league_id=lgr.id) }}" class="mt-3 flex flex-wrap items-center gap-3">
+    {{ csrf() }}<input type="hidden" name="action" value="delete">
+    <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="confirm" value="1" class="h-5 w-5 rounded"> Remove all weeks (only before any score is in)</label>
+    <button class="{{ btn_cls('danger', 'sm') }}">Remove</button>
+  </form>
+  {% elif approved | length == lg.TEAMS %}
+  <form method="post" action="{{ url_for('admin_league_schedule', league_id=lgr.id) }}" class="flex flex-wrap items-center justify-between gap-3">
+    {{ csrf() }}
+    <div>
+      <p class="font-bold">All {{ lg.TEAMS }} teams are in. Make the schedule?</p>
+      <label class="mt-1 flex items-center gap-2 text-sm"><input type="checkbox" name="shuffle" value="1" checked class="h-5 w-5 rounded"> Draw team numbers at random (otherwise approval order)</label>
+    </div>
+    <button class="{{ btn_cls() }}">Make schedule</button>
+  </form>
+  {% else %}
+  <p class="text-sm text-slate-600">Approve {{ lg.TEAMS }} teams to make the schedule ({{ approved | length }} so far). Close team sign-up under Settings when you have enough.</p>
+  {% endif %}
+</section>
+
+<div class="mt-4 flex items-center justify-between gap-2">
+  <h2 class="text-lg font-bold">Teams</h2>
+  <a href="#add-team" class="{{ btn_cls('secondary') }}">+ Add team</a>
+</div>
+<section id="add-team" data-panel class="scroll-mt-4 mt-3 {{ card_cls() }}">
+  <div class="flex items-center justify-between"><h3 class="font-bold">Add a team yourself</h3><a href="#" data-close class="{{ btn_cls('secondary', 'sm') }}">Cancel</a></div>
+  <form method="post" action="{{ url_for('admin_add_league_team', league_id=lgr.id) }}" class="mt-3 grid gap-3 sm:grid-cols-2">
+    {{ csrf() }}
+    <label class="block text-sm font-medium sm:col-span-2">Team name<input name="team_name" maxlength="60" class="{{ input_cls() }}"></label>
+    <label class="block text-sm font-medium">Contact name<input name="contact_name" maxlength="100" class="{{ input_cls() }}"></label>
+    <label class="block text-sm font-medium">Contact email<input name="contact_email" maxlength="254" class="{{ input_cls() }}"></label>
+    <label class="block text-sm font-medium">Contact phone<input name="contact_phone" maxlength="25" class="{{ input_cls() }}"></label>
+    <div class="sm:col-span-2">
+      <p class="text-sm font-medium">Roster</p>
+      <div class="mt-1 grid gap-2 sm:grid-cols-2">
+        {% for i in range(1, roster_rows + 1) %}
+        <div class="flex gap-2">
+          <input name="player_name_{{ i }}" maxlength="100" placeholder="Player {{ i }}" aria-label="Player {{ i }} name" class="{{ small_input }} min-w-0 flex-1">
+          <select name="player_gender_{{ i }}" aria-label="Player {{ i }}: man or woman" class="{{ small_input }} w-20"><option value=""></option><option value="M">M</option><option value="F">F</option></select>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    <label class="flex items-center gap-2 text-sm font-medium sm:col-span-2"><input type="checkbox" name="confirm" value="1" class="h-5 w-5 rounded" checked> Approve straight away</label>
+    <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Add team</button></div>
+  </form>
+</section>
+
+{% if pending %}
+<h3 id="waiting" class="scroll-mt-4 mt-5 text-sm font-bold uppercase tracking-wide text-amber-800">Waiting for approval ({{ pending | length }})</h3>
+<ul class="mt-2 space-y-3">{% for t in pending %}{{ team_card(t) }}{% endfor %}</ul>
+{% endif %}
+<h3 id="teams-list" class="scroll-mt-4 mt-5 text-sm font-bold uppercase tracking-wide text-slate-500">Approved ({{ approved | length }}/{{ lg.TEAMS }})</h3>
+{% if approved %}<ul class="mt-2 space-y-3">{% for t in approved %}{{ team_card(t) }}{% endfor %}</ul>
+{% else %}<p class="mt-2 text-sm text-slate-600">No teams approved yet.</p>{% endif %}
+{% set others = by_status.rejected + by_status.withdrawn %}
+{% if others %}
+<details class="mt-5">
+  <summary class="text-sm font-bold uppercase tracking-wide text-slate-500">Not accepted or withdrawn ({{ others | length }}) ▾</summary>
+  <ul class="mt-2 space-y-3">{% for t in others %}{{ team_card(t) }}{% endfor %}</ul>
+</details>
+{% endif %}
+
+{# ================================================================ SCORES #}
+{% elif tab == 'scores' %}
+{% if not ov.weeks %}
+<p class="mt-4 {{ card_cls() }} text-sm text-slate-600">No schedule yet. Approve {{ lg.TEAMS }} teams, then make the schedule on the Teams tab.</p>
+{% else %}
+<nav class="mt-4 grid grid-cols-8 gap-1.5" aria-label="Weeks">
+  {% for w in range(1, lg.PLAYOFF_WEEK + 1) %}
+  {% set ties = (ov.weeks.get(w) or {}).values() | sum(start=[]) %}
+  {% set left = ties | rejectattr('summary.complete') | list | length %}
+  <a href="{{ url_for('admin_league', league_id=lgr.id, tab='scores', week=w) }}" class="relative rounded-xl py-2.5 text-center text-sm font-extrabold ring-1 {{ 'bg-court-700 text-paper ring-court-700' if w == week else ('bg-surface ring-slate-200' if ties else 'bg-slate-100 text-slate-400 ring-slate-200') }}">{{ 'P' if w == lg.PLAYOFF_WEEK else w }}{% if ties and not left %}<span class="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-lime-500 ring-2 ring-canvas" title="All scores in"></span>{% endif %}</a>
+  {% endfor %}
+</nav>
+{% set d = week_date(lgr, week) %}
+<h2 class="mt-4 text-lg font-extrabold">{{ 'Week 8 · Playoffs' if week == lg.PLAYOFF_WEEK else 'Week ' ~ week }}{% if d %} <span class="text-sm font-semibold text-slate-500">· {{ d.strftime('%a, %b %-d') }}</span>{% endif %}</h2>
+{% if week not in ov.weeks %}
+  <p class="mt-2 {{ card_cls() }} text-sm text-slate-600">{% if week == lg.PLAYOFF_WEEK %}The playoffs are set from the standings once every regular-season tie has its four scores. Use <a class="underline" href="{{ url_for('admin_league', league_id=lgr.id, tab='standings') }}">Standings</a>.{% else %}Nothing scheduled.{% endif %}</p>
+{% else %}
+{% for rnd, ties in ov.weeks[week].items() %}
+<h3 class="mt-4 text-sm font-bold text-slate-600">Round {{ rnd }}{% set tm = lgr['round' ~ rnd ~ '_time'] %}{% if tm %} · {{ tm }}{% endif %}</h3>
+<div class="mt-2 grid gap-3 lg:grid-cols-2">
+  {% for t in ties %}
+  {% set A, B = ov.teams.get(t.a), ov.teams.get(t.b) %}
+  {% set s = t.summary %}
+  <form id="tie-{{ t.id }}" method="post" action="{{ url_for('admin_league_tie', league_id=lgr.id, tie_id=t.id) }}" class="scroll-mt-4 rounded-2xl bg-surface p-4 shadow-sm ring-1 {{ 'ring-court-600' if s.complete else ('ring-amber-300' if s.played else 'ring-slate-200') }}">
+    {{ csrf() }}<input type="hidden" name="week" value="{{ week }}">
+    <div class="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-slate-500">
+      <span>Court {{ t.court }}{% if t.stage != 'regular' %} · {{ lg.STAGES[t.stage] }}{% endif %}</span>
+      {% if s.complete %}<span class="text-court-700">{{ s.won_a }}–{{ s.won_b }} · {{ s.lp_a }}–{{ s.lp_b }} pts</span>{% elif s.played %}<span class="text-amber-700">{{ s.played }} of 4 games in</span>{% endif %}
+    </div>
+    {% if not A or not B %}
+    <p class="mt-3 text-sm text-slate-600">Waiting for the round 1 results.</p>
+    {% else %}
+    <table class="mt-2 w-full text-sm">
+      <thead><tr>
+        <th class="text-left"></th>
+        <th class="w-20 px-1 pb-1"><span class="flex flex-col items-center gap-1">{{ team_badge(A, 'sm') }}<span class="block max-w-[5rem] truncate text-xs font-bold">{{ A.name }}</span></span></th>
+        <th class="w-20 px-1 pb-1"><span class="flex flex-col items-center gap-1">{{ team_badge(B, 'sm') }}<span class="block max-w-[5rem] truncate text-xs font-bold">{{ B.name }}</span></span></th>
+      </tr></thead>
+      <tbody>
+      {% for g in lg.GAMES %}
+      {% set sc = t.games[loop.index0] %}
+      <tr class="border-t border-slate-100">
+        <th scope="row" class="py-1.5 pr-2 text-left font-semibold">{{ lg.GAME_NAMES[g] }}</th>
+        {% for side in ('a', 'b') %}
+        <td class="px-1 py-1.5"><input name="{{ g | lower }}_{{ side }}" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="{{ sc[loop.index0] if sc else '' }}" aria-label="{{ lg.GAME_NAMES[g] }}, {{ (A if side == 'a' else B).name }} points" class="{{ small_input }} text-center text-lg font-bold tabular-nums"></td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if t.stage != 'regular' %}
+    <label class="mt-2 block text-sm font-medium">If level after 4 games and total points, deciding game won by
+      <select name="decider" class="{{ small_input }} mt-1"><option value="">Not played</option>{% for T in (A, B) %}<option value="{{ T.id }}" {{ 'selected' if t.decider == T.id }}>{{ T.name }}</option>{% endfor %}</select>
+    </label>
+    {% endif %}
+    {% set lu = lineups.get(t.id, {}) %}
+    <details class="mt-3 rounded-xl bg-slate-50 px-3 py-2" {{ 'open' if lu }}>
+      <summary class="text-sm font-semibold text-court-700">Lineups {{ '(recorded)' if lu else '(optional)' }}</summary>
+      <input type="hidden" name="has_lineup" value="1">
+      {% for g in lg.GAMES %}
+      <fieldset class="mt-2">
+        <legend class="text-xs font-bold uppercase tracking-wide text-slate-500">{{ lg.GAME_NAMES[g] }}</legend>
+        <div class="mt-1 grid grid-cols-2 gap-2">
+          {% for side, T in (('a', A), ('b', B)) %}
+          {% set chosen = (lu.get(g, {}).get(T.id) or []) | map(attribute='id') | list %}
+          {% set want = {'WD': 'FF', 'MD': 'MM'}.get(g, 'MF') %}
+          <div class="space-y-1">
+            {% for n in (1, 2) %}
+            {% set need = want[n - 1] %}
+            <select name="lu_{{ g | lower }}_{{ side }}_{{ n }}" aria-label="{{ lg.GAME_NAMES[g] }}, {{ T.name }}, player {{ n }}" class="{{ small_input }} py-1.5 text-sm">
+              <option value=""></option>
+              {% for p in T.players if p.gender == need %}<option value="{{ p.id }}" {{ 'selected' if chosen[n - 1] == p.id }}>{{ p.name }}</option>{% endfor %}
+            </select>
+            {% endfor %}
+          </div>
+          {% endfor %}
+        </div>
+      </fieldset>
+      {% endfor %}
+    </details>
+    <button class="mt-3 {{ btn_cls() }} w-full">Save scores</button>
+    {% endif %}
+  </form>
+  {% endfor %}
+</div>
+{% endfor %}
+{% endif %}
+<p class="mt-3 text-xs text-slate-500">Games go to 11, win by 2, cap 13. A game stopped by the time window is saved as it stood (for example 9–7). Leave a game empty until it's played.</p>
+{% endif %}
+
+{# ================================================================ STANDINGS #}
+{% else %}
+<section class="mt-4 overflow-x-auto rounded-2xl bg-surface shadow-sm ring-1 ring-slate-200">
+  <table class="w-full text-sm">
+    <thead class="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+      <tr><th class="px-3 py-2">#</th><th class="px-3 py-2">Team</th><th class="px-2 py-2 text-right">Ties</th><th class="px-2 py-2 text-right">W-L-D</th><th class="px-2 py-2 text-right">Games</th><th class="px-2 py-2 text-right">+/−</th><th class="px-2 py-2 text-right">PF</th><th class="px-2 py-2 text-right">PA</th><th class="px-2 py-2 text-right">Ded.</th><th class="px-3 py-2 text-right">Pts</th></tr>
+    </thead>
+    <tbody>
+    {% for r in ov.standings %}
+    {% set t = ov.teams[r.team] %}
+    <tr class="border-t border-slate-100">
+      <td class="px-3 py-2 font-bold">{{ r.rank }}</td>
+      <td class="px-3 py-2"><span class="flex items-center gap-2">{{ team_badge(t, 'sm') }}<span class="font-semibold">{{ t.name }}</span></span>{% if r.tiebreak %}<span class="block text-xs text-slate-500">ahead on {{ r.tiebreak | lower }}</span>{% endif %}</td>
+      <td class="px-2 py-2 text-right tabular-nums">{{ r.played }}</td>
+      <td class="px-2 py-2 text-right tabular-nums">{{ r.won }}-{{ r.lost }}-{{ r.drawn }}</td>
+      <td class="px-2 py-2 text-right tabular-nums">{{ r.games_won }}-{{ r.games_lost }}</td>
+      <td class="px-2 py-2 text-right tabular-nums">{{ '%+d' % r.diff }}</td>
+      <td class="px-2 py-2 text-right tabular-nums">{{ r.pf }}</td>
+      <td class="px-2 py-2 text-right tabular-nums">{{ r.pa }}</td>
+      <td class="px-2 py-2 text-right tabular-nums {{ 'text-red-700' if r.deducted }}">{{ '−' ~ r.deducted if r.deducted else '' }}</td>
+      <td class="px-3 py-2 text-right text-lg font-extrabold tabular-nums">{{ r.points }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<p class="mt-2 text-xs text-slate-500">Order: {{ lg.TIEBREAKERS | join(', ') | lower }}.</p>
+
+{% if ov.needs_decider %}
+<section class="mt-4 rounded-2xl p-4 {{ warn_ring }}">
+  <h2 class="font-bold">Teams level on every tiebreaker</h2>
+  <p class="mt-1 text-sm">Only a deciding game (Mixed Doubles to 7, win by 2, cap 9) separates these. Record who won; for 3 or more teams, pick them in finishing order.</p>
+  <form method="post" action="{{ url_for('admin_league_deciders', league_id=lgr.id) }}" class="mt-3 space-y-3">
+    {{ csrf() }}
+    {% for group in ov.needs_decider %}
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+      {% for _ in group %}
+      <select name="winner" aria-label="Place {{ loop.index }}" class="{{ small_input }} w-auto">
+        {% for tid in group %}<option value="{{ tid }}" {{ 'selected' if loop.index == loop.index }}>{{ ov.teams[tid].name }}</option>{% endfor %}
+      </select>{% if not loop.last %}<span>then</span>{% endif %}
+      {% endfor %}
+    </div>
+    {% endfor %}
+    <button class="{{ btn_cls('primary', 'sm') }}">Save deciding games</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="mt-4 {{ card_cls() }}">
+  {% if ov.has_playoffs %}
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <p class="text-sm"><strong>Playoffs are set.</strong> Enter their scores under Scores, week P.</p>
+    <form method="post" action="{{ url_for('admin_league_playoffs', league_id=lgr.id) }}">{{ csrf() }}<input type="hidden" name="action" value="delete"><button class="{{ btn_cls('secondary', 'sm') }}">Remove playoffs</button></form>
+  </div>
+  {% else %}
+  <form method="post" action="{{ url_for('admin_league_playoffs', league_id=lgr.id) }}" class="flex flex-wrap items-center justify-between gap-3">
+    {{ csrf() }}
+    <p class="text-sm">Week 8 playoffs: 1 v 4, 2 v 3, 5 v 8, 6 v 7 from these standings. {% if ov.regular_done < ov.regular_total or not ov.regular_total %}Available once all {{ ov.regular_total or 56 }} ties are scored ({{ ov.regular_done }} so far).{% endif %}</p>
+    <button class="{{ btn_cls() }}" {{ 'disabled' if not ov.regular_total or ov.regular_done < ov.regular_total }}>Set playoffs</button>
+  </form>
+  {% endif %}
+</section>
+
+<section id="deductions" class="scroll-mt-4 mt-4 {{ card_cls() }}">
+  <div class="flex items-center justify-between gap-2">
+    <h2 class="text-lg font-bold">Deductions</h2>
+    <a href="#add-deduction" class="{{ btn_cls('secondary', 'sm') }}">+ Deduction</a>
+  </div>
+  <form id="add-deduction" data-panel method="post" action="{{ url_for('admin_league_deduction', league_id=lgr.id) }}" class="mt-3 grid gap-3 sm:grid-cols-4">
+    {{ csrf() }}
+    <label class="block text-sm font-medium sm:col-span-2">Team<select name="team_id" class="{{ input_cls() }}">{% for t in ov.team_list %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></label>
+    <label class="block text-sm font-medium">Week<select name="week" class="{{ input_cls() }}">{% for w in range(1, lg.PLAYOFF_WEEK + 1) %}<option value="{{ w }}" {{ 'selected' if w == ov.week }}>{{ w }}</option>{% endfor %}</select></label>
+    <label class="block text-sm font-medium">Points<input name="points" type="number" min="1" max="10" value="1" class="{{ input_cls() }}"></label>
+    <label class="block text-sm font-medium sm:col-span-3">Reason<input name="note" maxlength="200" value="No volunteer nominee" class="{{ input_cls() }}"></label>
+    <div class="flex items-end gap-2"><button class="{{ btn_cls() }}">Add</button><a href="#" data-close class="{{ btn_cls('secondary') }}">Cancel</a></div>
+  </form>
+  {% if ov.deductions %}
+  <ul class="mt-3 divide-y divide-slate-100 text-sm">
+    {% for d in ov.deductions %}
+    <li class="flex items-center justify-between gap-2 py-2">
+      <span>Week {{ d.week }} · <strong>{{ ov.teams[d.team_id].name if d.team_id in ov.teams else 'Team' }}</strong> −{{ d.points }}{% if d.note %} · {{ d.note }}{% endif %}</span>
+      <form method="post" action="{{ url_for('admin_league_deduction', league_id=lgr.id) }}">{{ csrf() }}<input type="hidden" name="action" value="delete"><input type="hidden" name="deduction_id" value="{{ d.id }}"><button class="text-xs font-semibold text-red-700 hover:underline">Remove</button></form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="mt-2 text-sm text-slate-600">None.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

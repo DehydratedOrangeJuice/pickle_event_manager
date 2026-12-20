@@ -15,6 +15,26 @@
 </section>
 {% endif %}
 
+{% if ov.regular_done and not ov.places %}
+{# Podium: 2nd, 1st, 3rd #}
+{% set top = ov.standings[:3] %}
+<section class="mt-5 grid grid-cols-3 items-end gap-2 text-center" aria-label="Top three">
+  {% for r in [top[1], top[0], top[2]] %}
+  {% set t = ov.teams[r.team] %}
+  {% set first = r.rank == 1 %}
+  <div class="flex flex-col items-center">
+    {{ team_badge(t, 'xl' if first else 'lg') }}
+    <p class="mt-2 line-clamp-2 text-sm font-extrabold leading-tight">{{ t.name }}</p>
+    <div class="mt-2 w-full rounded-t-xl {{ 'league-hero h-28 text-paper' if first else 'h-20 bg-surface ring-1 ring-slate-200' }} flex flex-col items-center justify-center">
+      <span class="mb-1 flex h-6 w-6 items-center justify-center rounded-full text-xs font-extrabold {{ {1: 'bg-amber-400 text-amber-950', 2: 'bg-slate-300 text-slate-800', 3: 'bg-orange-300 text-orange-950'}[r.rank] }}">{{ r.rank }}</span>
+      <span class="text-2xl font-extrabold tabular-nums">{{ r.points }}</span>
+      <span class="text-[10px] font-bold uppercase tracking-wide {{ 'text-court-100' if first else 'text-slate-500' }}">pts</span>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
 <section class="mt-5">
   <div class="flex items-end justify-between gap-2">
     <h2 class="text-xl font-extrabold tracking-tight">Leaderboard</h2>
@@ -31,7 +51,7 @@
       <details class="group">
         <summary class="flex items-center gap-3 px-3 py-3 hover:bg-court-50 sm:px-4">
           <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-extrabold tabular-nums {{ medal or 'text-slate-500' }}">{{ r.rank }}</span>
-          {{ team_badge(t) }}
+          {{ team_badge(t, 'row') }}
           <span class="min-w-0 flex-1">
             <span class="block truncate font-bold">{{ t.name }}</span>
             <span class="block text-xs text-slate-500">{{ r.won }}W {{ r.lost }}L{% if r.drawn %} {{ r.drawn }}D{% endif %} · games {{ r.games_won }}–{{ r.games_lost }}{% if r.deducted %} · <span class="text-red-700">−{{ r.deducted }} pt</span>{% endif %}</span>

@@ -4,6 +4,7 @@ demo site (DEMO_MODE=1, see ensure_fresh below).
 Every name, email and number here is made up (@example.com, 0917 000 xxxx), and the
 social links use obviously fake 'example' handles. Never run against a real database.
 """
+import os
 import random
 from datetime import datetime, timedelta
 
@@ -145,6 +146,19 @@ LEAGUE_TEAMS = ["Dink Dynasty", "Kitchen Kings", "Net Ninjas", "Third Shot Squad
                 "Erne Express", "Lob City", "Paddle Pirates", "Volley Llamas", "Smash Bros Bacolod"]
 
 
+LOGO_DIR = os.path.join(os.path.dirname(__file__), "static", "demo-logos")
+
+
+def _demo_logo(team_name):
+    """A made-up placeholder logo for a demo team (static/demo-logos/<slug>.png), or None."""
+    slug = "-".join("".join(ch if ch.isalnum() else " " for ch in team_name.lower()).split())
+    try:
+        with open(os.path.join(LOGO_DIR, slug + ".png"), "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
 def _game(rnd, closeness):
     """One game score: (winner points, loser points)."""
     loser = max(0, min(11, int(rnd.gauss(closeness, 2.2))))
@@ -177,6 +191,10 @@ def seed_league(rnd, names, weeks_played=3, game_night=None):
             lid, team, names(), f"league{i}@example.com", f"0917 000 {5000 + i:04d}", roster,
             by_admin=True, confirm=i < 8)
         assert ref, err
+    for t in db.league_teams_of(lid, statuses=None):
+        logo = _demo_logo(t["name"])
+        if logo:
+            db.save_team_logo(t["id"], logo)
     teams = db.league_teams_of(lid)
     for t in teams:
         strength[t["id"]] = rnd.random()

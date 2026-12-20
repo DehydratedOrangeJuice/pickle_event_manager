@@ -137,3 +137,194 @@ def register(app, admin_required, register_limiter):
             abort(404, "No logo.")
         return Response(data, mimetype=mime, headers={
             "Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+    # ------------------------------------------------------------------ admin
+    def _league_or_404(league_id):
+        lgr = db.get_league(league_id)
+        if not lgr:
+            abort(404, "League not found.")
+        return lgr
+
+    def _team_in(league_id, team_id):
+        t = db.get_league_team(team_id)
+        if not t or t["league_id"] != league_id:
+            abort(404, "Team not found.")
+        return t
+
+    def _back(league_id, tab=None, anchor="", **kw):
+        return redirect(url_for("admin_league", league_id=league_id, tab=tab, **kw) + anchor)
+
+    def _done(err, ok):
+        flash(err or ok, "error" if err else "ok")
+
+    @app.get("/admin/leagues")
+    @admin_required
+    def admin_leagues():
+        return render_template("league/admin_list.html", leagues=db.list_leagues(), form={})
+
+    @app.post("/admin/leagues")
+    @admin_required
+    def admin_create_league():
+        vals, err = forms.league_form(request.form)
+        if err:
+            flash(err, "error")
+            return render_template("league/admin_list.html", leagues=db.list_leagues(),
+                                   form=request.form), 400
+        lid = db.add_league(**vals)
+        flash("League created. Open team sign-up under Settings when you're ready.", "ok")
+        return redirect(url_for("admin_league", league_id=lid))
+
+    @app.get("/admin/league/<int:league_id>")
+    @admin_required
+    def admin_league(league_id):
+        lgr = _league_or_404(league_id)
+        ov = db.league_overview(league_id)
+        ov["week"] = current_week(ov)
+        all_teams = db.league_teams_of(league_id, statuses=None)
+        tab = request.args.get("tab")
+        if tab not in ("teams", "scores", "standings"):
+            tab = "scores" if ov["weeks"] else "teams"
+        week = _int(request.args.get("week"), ov["week"] or 1, 1, lg.PLAYOFF_WEEK)
+        return render_template(
+            "league/admin.html", lgr=lgr, ov=ov, tab=tab, week=week, all_teams=all_teams,
+            by_status={s: [t for t in all_teams if t["status"] == s] for s in db.TEAM_STATUSES},
+            lineups=db.tie_lineups(league_id) if tab == "scores" else {},
+            roster_rows=forms.ROSTER_ROWS)
+
+    @app.post("/admin/league/<int:league_id>")
+    @admin_required
+    def admin_update_league(league_id):
+        _league_or_404(league_id)
+        vals, err = forms.league_form(request.form)
+        if not err:
+            db.set_league(league_id, **vals)
+        _done(err, "League saved.")
+        return _back(league_id)
+
+    @app.post("/admin/league/<int:league_id>/delete")
+    @admin_required
+    def admin_delete_league(league_id):
+        lgr = _league_or_404(league_id)
+        if request.form.get("confirm") != lgr["name"]:
+            flash("Type the league's name exactly to delete it.", "error")
+            return _back(league_id, anchor="#settings")
+        db.delete_league(league_id)
+        flash(f"{lgr['name']} deleted.", "ok")
+        return redirect(url_for("admin_leagues"))
+
+    @app.post("/admin/league/<int:league_id>/teams")
+    @admin_required
+    def admin_add_league_team(league_id):
+        _league_or_404(league_id)
+        f = request.form
+        _, err = db.register_league_team(
+            league_id, f.get("team_name"), f.get("contact_name"), f.get("contact_email"),
+            f.get("contact_phone"), forms.league_roster(f), by_admin=True,
+            confirm=bool(f.get("confirm")))
+        _done(err, "Team added.")
+        return _back(league_id, "teams", "" if err else "#teams-list")
+
+    @app.post("/admin/league/<int:league_id>/t/<int:team_id>")
+    @admin_required
+    def admin_league_team(league_id, team_id):
+        _league_or_404(league_id)
+        t = _team_in(league_id, team_id)
+        f = request.form
+        action = f.get("action")
+        if action == "status":
+            err = db.set_league_team_status(team_id, f.get("status"))
+            ok = f"{t['name']}: {TEAM_STATUS_LABELS.get(f.get('status'), '').lower()}."
+        elif action == "edit":
+            err = db.set_league_team(team_id, f.get("team_name"), f.get("contact_name"),
+                                     f.get("contact_email"), f.get("contact_phone"),
+                                     bool(f.get("paid1")), bool(f.get("paid2")), f.get("note"))
+            ok = "Team saved."
+        elif action == "add_player":
+            _, err = db.add_league_player(team_id, f.get("name"), f.get("gender"))
+            ok = "Player added."
+        elif action == "remove_player":
+            err = db.delete_league_player(team_id, _int(f.get("player_id"), 0))
+            ok = "Player removed."
+        elif action == "logo":
+            if f.get("remove"):
+                db.delete_team_logo(team_id)
+                err, ok = None, "Logo removed."
+            else:
+                data = forms.read_image_upload("logo")
+                if data:
+                    db.save_team_logo(team_id, data)
+                err, ok = None, "Logo saved." if data else None
+                if not data:
+                    return _back(league_id, "teams", f"#team-{team_id}")
+        elif action == "delete":
+            err = db.delete_league_team(team_id)
+            ok = f"{t['name']} deleted."
+        else:
+            err, ok = "Unknown action.", None
+        _done(err, ok)
+        return _back(league_id, "teams", f"#team-{team_id}" if action != "delete" else "")
+
+    @app.post("/admin/league/<int:league_id>/schedule")
+    @admin_required
+    def admin_league_schedule(league_id):
+        _league_or_404(league_id)
+        if request.form.get("action") == "delete":
+            if not request.form.get("confirm"):
+                flash("Tick the box to confirm.", "error")
+                return _back(league_id, "teams")
+            err = db.delete_league_schedule(league_id)
+            _done(err, "Schedule removed.")
+            return _back(league_id, "teams")
+        err = db.make_league_schedule(league_id, shuffle=bool(request.form.get("shuffle")))
+        _done(err, "Schedule made. Enter scores on the Scores tab each game night.")
+        return _back(league_id, None if not err else "teams")
+
+    @app.post("/admin/league/<int:league_id>/tie/<int:tie_id>")
+    @admin_required
+    def admin_league_tie(league_id, tie_id):
+        _league_or_404(league_id)
+        f = request.form
+        games, err = forms.league_tie(f)
+        if not err:
+            err = db.record_tie(league_id, tie_id, games,
+                                decider=_int(f.get("decider"), None) or None,
+                                lineups=forms.league_lineup(f) if f.get("has_lineup") else None)
+        _done(err, "Scores saved.")
+        return _back(league_id, "scores", f"#tie-{tie_id}", week=_int(f.get("week"), None, 1, 8))
+
+    @app.post("/admin/league/<int:league_id>/deductions")
+    @admin_required
+    def admin_league_deduction(league_id):
+        _league_or_404(league_id)
+        f = request.form
+        if f.get("action") == "delete":
+            db.delete_league_deduction(league_id, _int(f.get("deduction_id"), 0))
+            err, ok = None, "Deduction removed."
+        else:
+            err = db.add_league_deduction(league_id, _int(f.get("team_id"), 0),
+                                          _int(f.get("week"), 0, 0, 99),
+                                          _int(f.get("points"), 0, 0, 99), f.get("note"))
+            ok = "Deduction added."
+        _done(err, ok)
+        return _back(league_id, "standings", "#deductions")
+
+    @app.post("/admin/league/<int:league_id>/deciders")
+    @admin_required
+    def admin_league_deciders(league_id):
+        _league_or_404(league_id)
+        order = [i for i in (_int(x, 0) for x in request.form.getlist("winner")) if i]
+        err = db.set_league_deciders(league_id, order)
+        _done(err, "Deciding games saved.")
+        return _back(league_id, "standings")
+
+    @app.post("/admin/league/<int:league_id>/playoffs")
+    @admin_required
+    def admin_league_playoffs(league_id):
+        _league_or_404(league_id)
+        if request.form.get("action") == "delete":
+            err = db.delete_playoffs(league_id)
+            _done(err, "Playoffs removed.")
+            return _back(league_id, "standings")
+        err = db.make_playoffs(league_id)
+        _done(err, "Playoffs set from the standings.")
+        return _back(league_id, "scores" if not err else "standings", week=lg.PLAYOFF_WEEK if not err else None)

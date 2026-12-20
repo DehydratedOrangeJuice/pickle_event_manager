@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, input_cls, btn_cls, card_cls with context %}
+{% block title %}Leagues · Admin · Pikol Bacolod Events{% endblock %}
+{% block content %}
+{% include "league/_admin_switch.html" %}
+<div class="mt-4 flex items-center justify-between gap-2">
+  <h1 class="text-2xl font-extrabold tracking-tight">Leagues</h1>
+  <a href="#new-league" class="{{ btn_cls() }}">+ New league</a>
+</div>
+{% set show_form = not leagues or form %}
+<section id="new-league" {{ 'data-panel' if not show_form }} class="scroll-mt-4 mt-4 {{ card_cls() }}">
+  <div class="flex items-center justify-between gap-2">
+    <h2 class="text-lg font-bold">New league</h2>
+    {% if leagues %}<a href="#" data-close class="{{ btn_cls('secondary') }}">Cancel</a>{% endif %}
+  </div>
+  <form method="post" action="{{ url_for('admin_create_league') }}" class="mt-3 grid gap-4 sm:grid-cols-2">
+    {{ csrf() }}
+    {% with f = form %}{% include "league/_settings_fields.html" %}{% endwith %}
+    <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Create league</button></div>
+  </form>
+</section>
+{% if leagues %}
+<ul class="mt-4 space-y-3">
+  {% for l in leagues %}
+  <li><a href="{{ url_for('admin_league', league_id=l.id) }}" class="league-hero block rounded-2xl p-5 text-paper shadow hover:opacity-95">
+    <span class="flex items-center justify-between gap-2">
+      <span class="text-xl font-extrabold">{{ l.name }}</span>
+      <span class="flex gap-1.5 text-xs font-bold">
+        {% if l.is_open %}<span class="rounded-full bg-ball px-2.5 py-0.5 text-court-900">Sign-up open</span>{% endif %}
+        <span class="rounded-full bg-paper/15 px-2.5 py-0.5">{{ 'Public' if l.is_public else 'Hidden' }}</span>
+      </span>
+    </span>
+    <span class="block text-sm text-court-100">{{ l.venue or 'No venue set' }}</span></a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}
