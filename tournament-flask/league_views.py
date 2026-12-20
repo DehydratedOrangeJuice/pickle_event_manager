@@ -266,14 +266,18 @@ def register(app, admin_required, register_limiter):
                     db.save_team_logo(team_id, data)
                 err, ok = None, "Logo saved." if data else None
                 if not data:
-                    return _back(league_id, "teams", f"#team-{team_id}")
+                    return _back(league_id, "teams", f"#edit-{team_id}")
         elif action == "delete":
             err = db.delete_league_team(team_id)
             ok = f"{t['name']} deleted."
         else:
             err, ok = "Unknown action.", None
         _done(err, ok)
-        return _back(league_id, "teams", f"#team-{team_id}" if action != "delete" else "")
+        if action in ("edit", "add_player", "remove_player", "logo"):
+            anchor = f"#edit-{team_id}"     # keep the Edit panel open (CSS :target)
+        else:
+            anchor = f"#team-{team_id}" if action != "delete" else ""
+        return _back(league_id, "teams", anchor)
 
     @app.post("/admin/league/<int:league_id>/schedule")
     @admin_required

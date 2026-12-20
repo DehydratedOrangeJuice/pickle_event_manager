@@ -68,37 +68,58 @@
 {# ================================================================ TEAMS #}
 {% if tab == 'teams' %}
 {% macro team_card(t) %}
+{% set action_url = url_for('admin_league_team', league_id=lgr.id, team_id=t.id) %}
 <li id="team-{{ t.id }}" class="scroll-mt-4 rounded-2xl p-4 shadow-sm {{ warn_ring if t.status == 'pending' else 'bg-surface ring-1 ring-slate-200' }}">
-  <div class="flex flex-wrap items-start gap-3">
+  {# Summary row: always visible. Approve / Reject sit here for teams waiting for approval. #}
+  <div class="flex flex-wrap items-center gap-3">
     {{ team_badge(t) }}
     <div class="min-w-0 flex-1">
-      <div class="font-extrabold">{% if t.num %}<span class="text-slate-500">#{{ t.num }}</span> {% endif %}{{ t.name }}</div>
-      <div class="text-xs text-slate-600">{{ t.contact_name or 'No contact' }}{% if t.contact_phone %} · <a class="underline" href="tel:{{ t.contact_phone }}">{{ t.contact_phone | phone }}</a>{% endif %}{% if t.contact_email %} · <a class="underline" href="mailto:{{ t.contact_email }}">{{ t.contact_email }}</a>{% endif %}</div>
-      <div class="mt-1 flex flex-wrap gap-1.5 text-xs font-semibold">
-        <span class="rounded-full bg-slate-200 px-2 py-0.5 font-mono">{{ t.ref }}</span>
+      <div class="truncate font-extrabold">{% if t.num %}<span class="text-slate-500">#{{ t.num }}</span> {% endif %}{{ t.name }}</div>
+      <div class="mt-0.5 flex flex-wrap gap-1.5 text-xs font-semibold">
+        <span class="rounded-full bg-slate-200 px-2 py-0.5">{{ t.players | length }} players</span>
         {% if t.status == 'confirmed' %}
-        <span class="rounded-full px-2 py-0.5 {{ 'bg-court-100 text-court-800' if t.paid1 else 'bg-amber-100 text-amber-800' }}">1st payment {{ 'paid' if t.paid1 else 'due' }}</span>
-        <span class="rounded-full px-2 py-0.5 {{ 'bg-court-100 text-court-800' if t.paid2 else 'bg-slate-200 text-slate-700' }}">2nd payment {{ 'paid' if t.paid2 else 'due' }}</span>
+        <span class="rounded-full px-2 py-0.5 {{ 'bg-court-100 text-court-800' if t.paid1 and t.paid2 else 'bg-amber-100 text-amber-800' }}">Fee {{ 'paid' if t.paid1 and t.paid2 else ('1 of 2 paid' if t.paid1 or t.paid2 else 'not paid') }}</span>
         {% endif %}
         {% for p in t.problems %}<span class="rounded-full bg-red-100 px-2 py-0.5 text-red-800">{{ p }}</span>{% endfor %}
       </div>
     </div>
-    <div class="flex basis-full flex-wrap gap-2 sm:basis-auto">
+    <div class="flex basis-full flex-wrap justify-end gap-2 sm:basis-auto">
       {% if t.status == 'pending' %}
-      <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="status"><button name="status" value="confirmed" class="{{ btn_cls('primary', 'sm') }}">Approve</button></form>
-      <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="status"><button name="status" value="rejected" class="{{ btn_cls('danger', 'sm') }}">Reject</button></form>
+      <form method="post" action="{{ action_url }}">{{ csrf() }}<input type="hidden" name="action" value="status"><button name="status" value="confirmed" class="{{ btn_cls('primary', 'sm') }}">Approve</button></form>
+      <form method="post" action="{{ action_url }}">{{ csrf() }}<input type="hidden" name="action" value="status"><button name="status" value="rejected" class="{{ btn_cls('danger', 'sm') }}">Reject</button></form>
       {% endif %}
+      <a href="#info-{{ t.id }}" class="{{ btn_cls('secondary', 'sm') }} gap-1" title="Show roster, contact and more">Details <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></a>
       <a href="#edit-{{ t.id }}" class="{{ btn_cls('secondary', 'sm') }}">Edit</a>
     </div>
   </div>
-  <ul class="mt-3 flex flex-wrap gap-1.5 text-sm">
-    {% for p in t.players %}<li class="rounded-lg bg-slate-100 px-2 py-1"><span class="text-xs font-bold {{ 'text-sky-700' if p.gender == 'M' else 'text-rose-700' }}">{{ p.gender }}</span> {{ p.name }}</li>{% endfor %}
-  </ul>
-  {% if t.note %}<p class="mt-2 text-xs text-slate-600">Note: {{ t.note }}</p>{% endif %}
 
-  <div id="edit-{{ t.id }}" data-panel class="mt-4 space-y-4 border-t border-slate-200 pt-4">
-    <div class="flex items-center justify-between"><h3 class="font-bold">Edit {{ t.name }}</h3><a href="#" data-close class="{{ btn_cls('secondary', 'sm') }}">Close</a></div>
-    <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}" class="grid gap-3 sm:grid-cols-2">
+  {# Details: read only. Status changes other than Approve / Reject live here, once. #}
+  <div id="info-{{ t.id }}" data-panel class="mt-4 border-t border-slate-200 pt-4">
+    <dl class="grid gap-3 text-sm sm:grid-cols-2">
+      <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Contact</dt>
+        <dd class="mt-0.5">{{ t.contact_name or '—' }}{% if t.contact_phone %}<br><a class="underline" href="tel:{{ t.contact_phone }}">{{ t.contact_phone | phone }}</a>{% endif %}{% if t.contact_email %}<br><a class="underline" href="mailto:{{ t.contact_email }}">{{ t.contact_email }}</a>{% endif %}</dd></div>
+      <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Reference · status</dt>
+        <dd class="mt-0.5"><span class="font-mono">{{ t.ref }}</span> · {{ team_status_labels[t.status] }}</dd>
+        <dt class="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Fee</dt>
+        <dd class="mt-0.5">1st payment {{ 'received' if t.paid1 else 'not yet' }} · 2nd payment {{ 'received' if t.paid2 else 'not yet' }}</dd></div>
+      <div class="sm:col-span-2"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Roster ({{ t.players | length }})</dt>
+        <dd class="mt-1 flex flex-wrap gap-1.5">{% for p in t.players %}<span class="rounded-lg bg-slate-100 px-2 py-1"><span class="text-xs font-bold {{ 'text-sky-700' if p.gender == 'M' else 'text-rose-700' }}">{{ p.gender }}</span> {{ p.name }}</span>{% endfor %}</dd></div>
+      {% if t.note %}<div class="sm:col-span-2"><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Note</dt><dd class="mt-0.5">{{ t.note }}</dd></div>{% endif %}
+    </dl>
+    <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+      <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">Status</span>
+      {% for st, label in (('pending', 'Move back to waiting'), ('confirmed', 'Approve'), ('withdrawn', 'Mark withdrawn'), ('rejected', 'Reject')) if st != t.status and not (t.status == 'pending' and st in ('confirmed', 'rejected')) %}
+      <form method="post" action="{{ action_url }}">{{ csrf() }}<input type="hidden" name="action" value="status"><button name="status" value="{{ st }}" class="{{ btn_cls('secondary', 'sm') }}">{{ label }}</button></form>
+      {% endfor %}
+      <form method="post" action="{{ action_url }}" class="ml-auto">{{ csrf() }}<input type="hidden" name="action" value="delete"><button class="{{ btn_cls('danger', 'sm') }}">Delete team</button></form>
+      <a href="#" data-close class="{{ btn_cls('secondary', 'sm') }}">Close</a>
+    </div>
+  </div>
+
+  {# Edit: the only place with input fields. #}
+  <div id="edit-{{ t.id }}" data-panel class="mt-4 space-y-5 border-t border-slate-200 pt-4">
+    <div class="flex items-center justify-between"><h3 class="font-bold">Edit {{ t.name }}</h3><a href="#" data-close class="{{ btn_cls('secondary', 'sm') }}">Done</a></div>
+    <form method="post" action="{{ action_url }}" class="grid gap-3 sm:grid-cols-2">
       {{ csrf() }}<input type="hidden" name="action" value="edit">
       <label class="block text-sm font-medium">Team name<input name="team_name" value="{{ t.name }}" maxlength="60" class="{{ input_cls() }}"></label>
       <label class="block text-sm font-medium">Contact name<input name="contact_name" value="{{ t.contact_name or '' }}" maxlength="100" class="{{ input_cls() }}"></label>
@@ -109,37 +130,35 @@
         <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" name="paid2" value="1" class="h-5 w-5 rounded" {{ 'checked' if t.paid2 }}> 2nd payment received</label>
       </div>
       <label class="block text-sm font-medium sm:col-span-2">Note (admin only)<textarea name="note" rows="2" maxlength="500" class="{{ input_cls() }}">{{ t.note or '' }}</textarea></label>
-      <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Save team</button></div>
+      <div class="sm:col-span-2"><button class="{{ btn_cls() }}">Save details</button></div>
     </form>
-    <div>
-      <h4 class="text-sm font-bold">Roster</h4>
-      <ul class="mt-2 space-y-1">
+    <div class="rounded-xl bg-slate-50 p-3">
+      <h4 class="text-sm font-bold">Roster <span class="font-normal text-slate-500">({{ t.players | length }} of {{ lgr.roster_max }})</span></h4>
+      <ul class="mt-2 grid gap-1 sm:grid-cols-2">
         {% for p in t.players %}
-        <li class="flex items-center justify-between gap-2 text-sm"><span><span class="text-xs font-bold">{{ p.gender }}</span> {{ p.name }}</span>
-          <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="remove_player"><input type="hidden" name="player_id" value="{{ p.id }}"><button class="text-xs font-semibold text-red-700 hover:underline">Remove</button></form>
+        <li class="flex items-center justify-between gap-2 rounded-lg bg-surface px-2 py-1.5 text-sm ring-1 ring-slate-200"><span><span class="text-xs font-bold {{ 'text-sky-700' if p.gender == 'M' else 'text-rose-700' }}">{{ p.gender }}</span> {{ p.name }}</span>
+          <form method="post" action="{{ action_url }}">{{ csrf() }}<input type="hidden" name="action" value="remove_player"><input type="hidden" name="player_id" value="{{ p.id }}"><button class="text-xs font-semibold text-red-700 hover:underline" aria-label="Remove {{ p.name }}">Remove</button></form>
         </li>
         {% endfor %}
       </ul>
-      <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}" class="mt-2 flex flex-wrap gap-2">
+      <form method="post" action="{{ action_url }}" class="mt-3 flex items-center gap-2">
         {{ csrf() }}<input type="hidden" name="action" value="add_player">
-        <input name="name" maxlength="100" placeholder="Player name" aria-label="New player name" class="{{ small_input }} min-w-0 flex-1">
-        <select name="gender" aria-label="Man or woman" class="{{ small_input }} w-20"><option value="M">M</option><option value="F">F</option></select>
-        <button class="{{ btn_cls('secondary') }}">+ Player</button>
+        <input name="name" maxlength="100" placeholder="New player name" aria-label="New player name" class="{{ small_input }} min-w-0 flex-1">
+        <select name="gender" aria-label="Man or woman" class="{{ small_input }} w-16 shrink-0"><option value="M">M</option><option value="F">F</option></select>
+        <button class="{{ btn_cls('secondary') }} shrink-0">Add</button>
       </form>
     </div>
-    <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2">
+    <form method="post" action="{{ action_url }}" enctype="multipart/form-data" class="rounded-xl bg-slate-50 p-3">
       {{ csrf() }}<input type="hidden" name="action" value="logo">
-      <span class="text-sm font-bold">Logo</span>
-      <input type="file" name="logo" accept="image/png,image/jpeg,image/gif,image/webp" class="text-sm">
-      <button class="{{ btn_cls('secondary', 'sm') }}">Upload</button>
-      {% if t.has_logo %}<button name="remove" value="1" class="{{ btn_cls('danger', 'sm') }}">Remove</button>{% endif %}
+      <h4 class="text-sm font-bold">Logo</h4>
+      <div class="mt-2 flex flex-wrap items-center gap-3">
+        {{ team_badge(t, 'lg') }}
+        <input type="file" name="logo" accept="image/png,image/jpeg,image/gif,image/webp" class="min-w-0 text-sm">
+        <button class="{{ btn_cls('secondary', 'sm') }}">Upload</button>
+        {% if t.has_logo %}<button name="remove" value="1" class="{{ btn_cls('danger', 'sm') }}">Remove logo</button>{% endif %}
+      </div>
+      <p class="mt-1 text-xs text-slate-500">PNG, JPEG, GIF or WebP, up to 2 MB. Square images look best.</p>
     </form>
-    <div class="flex flex-wrap gap-2 border-t border-slate-200 pt-3">
-      {% for st, label in (('pending', 'Move back to waiting'), ('confirmed', 'Approve'), ('withdrawn', 'Mark withdrawn'), ('rejected', 'Reject')) if st != t.status %}
-      <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="status"><button name="status" value="{{ st }}" class="{{ btn_cls('secondary', 'sm') }}">{{ label }}</button></form>
-      {% endfor %}
-      <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="delete"><button class="{{ btn_cls('danger', 'sm') }}">Delete team</button></form>
-    </div>
   </div>
 </li>
 {% endmacro %}
