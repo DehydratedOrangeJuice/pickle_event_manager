@@ -61,6 +61,31 @@ def test_day_old_demo_data_starts_over(demo_app, db):
     assert len(names) == 5 and "Visitor's test event" not in names
 
 
+def test_new_seed_version_starts_over_at_once(demo_app, db):
+    """A deploy that changes the sample data (e.g. adds leagues) re-seeds right away,
+    not at the next daily reset."""
+    import demo
+    appmod, _ = demo_app
+    db.add_event("Visitor's test event", "Jan 1, 2027", "Somewhere")
+    db.save_asset(demo.VERSION_KEY, b"older")      # data from an earlier seed()
+    appmod.create_app({"TESTING": True})
+    assert "Visitor's test event" not in [e["name"] for e in db.list_events()]
+    assert db.get_asset(demo.VERSION_KEY) == demo.SEED_VERSION.encode()
+    assert {lg["name"] for lg in db.list_leagues(public_only=True)} >= {"Pikol League Season 1",
+                                                                       "Pikol League Season 2"}
+
+
+def test_demo_without_a_seed_version_starts_over(demo_app, db):
+    """Demo databases seeded before versions existed have only the marker."""
+    import demo
+    appmod, _ = demo_app
+    with db.engine().begin() as c:
+        c.execute(db.delete(db.assets).where(db.assets.c.name == demo.VERSION_KEY))
+    db.add_event("Visitor's test event", "Jan 1, 2027", "Somewhere")
+    appmod.create_app({"TESTING": True})
+    assert "Visitor's test event" not in [e["name"] for e in db.list_events()]
+
+
 def test_reset_also_happens_while_the_site_stays_awake(demo_app, db, monkeypatch):
     appmod, app = demo_app
     c = app.test_client()

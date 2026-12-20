@@ -258,6 +258,9 @@ def seed_league(rnd, names, weeks_played=3, game_night=None):
 
 # ------------------------------------------------------------------ demo site (DEMO_MODE=1)
 MARKER = "demo:seeded_at"   # asset that says "this database holds demo data", with the seed time
+VERSION_KEY = "demo:seed_version"
+# Bump when seed() changes, so a deploy re-seeds the demo at once instead of at the next daily reset.
+SEED_VERSION = "2026-12-20-league"
 DEFAULT_RESET_HOURS = 24
 
 
@@ -293,11 +296,13 @@ def ensure_fresh():
             action = "seeded"
         else:
             hours = reset_hours()
-            if not hours or db.now() - when < timedelta(hours=hours):
+            current = (db.get_asset(VERSION_KEY) or b"").decode(errors="replace") == SEED_VERSION
+            if current and (not hours or db.now() - when < timedelta(hours=hours)):
                 return None
             db.wipe_all()
             action = "reset"
         # Marker first: if seeding fails halfway, the next reset still knows it may wipe.
         db.save_asset(MARKER, db.now().isoformat().encode())
+        db.save_asset(VERSION_KEY, SEED_VERSION.encode())
         seed()
         return action
