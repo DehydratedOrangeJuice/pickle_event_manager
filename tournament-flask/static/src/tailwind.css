@@ -1,0 +1,4 @@
+/* Source for static/tailwind.css. Build with `npm run build:css` (see tailwind.config.js). */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

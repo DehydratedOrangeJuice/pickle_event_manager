@@ -4,34 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Pikol Bacolod Events{% endblock %}</title>
-  <script>
-    // Pick the theme before the page paints, so dark mode never flashes white.
-    (function () {
-      var t = null;
-      try { t = localStorage.getItem('theme'); } catch (e) {}
-      if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-        document.documentElement.classList.add('dark');
-      }
-      // Bracket layout ("rounds" or "full"), chosen before paint so it doesn't jump.
-      // Phones start on rounds; the View switch remembers a choice (static/app.js).
-      var v = null;
-      try { v = localStorage.getItem('bracketView'); } catch (e) {}
-      if (v !== 'rounds' && v !== 'full') v = window.matchMedia('(max-width: 767px)').matches ? 'rounds' : 'full';
-      document.documentElement.setAttribute('data-bv', v);
-    })();
-  </script>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    // Theme colours are CSS variables (static/app.css), so one class flips the whole site to dark.
-    var v = function (name) { return 'rgb(var(--' + name + ') / <alpha-value>)'; };
-    tailwind.config = { darkMode: 'class', theme: { extend: { colors: {
-      court: { 50:'#eef3f9', 100:'#dbe5f1', 600:'#1f4b7f', 700:'#13365E', 800:'#0f2c4d', 900:'#13365E' },
-      paper: '#F8F8F8', ball: '#d9f99d',
-      ink: v('ink'), canvas: v('canvas'), surface: v('surface'),
-      slate: { 50:v('s50'), 100:v('s100'), 200:v('s200'), 300:v('s300'), 400:v('s400'),
-               500:v('s500'), 600:v('s600'), 700:v('s700'), 800:v('s800'), 900:v('s900') }
-    } } } };
-  </script>
+  {# Theme and bracket view are picked before the page paints, so dark mode never flashes white. #}
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  {# Built from templates by Tailwind (npm run build:css); see tailwind.config.js. #}
+  <link rel="stylesheet" href="{{ url_for('static', filename='tailwind.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>

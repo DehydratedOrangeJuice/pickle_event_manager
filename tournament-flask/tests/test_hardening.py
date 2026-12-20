@@ -1,4 +1,5 @@
 """Hardening checks: data integrity, production start-up rules, headers, rate-limit memory."""
+import os
 from datetime import timedelta
 
 import pytest
@@ -114,6 +115,7 @@ def test_production_defaults_to_secure_cookies_and_trusts_render_proxy(prod_env,
     assert type(app.wsgi_app).__name__ == "ProxyFix"
 
 
+@pytest.mark.skipif(bool(os.environ.get("TEST_DATABASE_URL")), reason="SQLite only")
 def test_local_sqlite_runs_without_secrets(db, monkeypatch):
     import app as appmod
     monkeypatch.delenv("SECRET_KEY", raising=False)
@@ -229,3 +231,51 @@ def test_old_style_admin_session_is_not_enough(client):
     with client.session_transaction() as s:
         s["admin"] = True
     assert client.get("/admin").status_code == 302
+
+
+def test_postgres_urls_use_the_installed_driver(db):
+    # SQLAlchemy 2.1 reads a bare postgresql:// as psycopg 3, which isn't in requirements.txt.
+    for url in ("postgres://u:p@h/d", "postgresql://u:p@h/d?sslmode=require"):
+        assert db.pg_url(url).startswith("postgresql+psycopg2://u:p@h/d")
+    assert db.pg_url("sqlite:///pikol.db") == "sqlite:///pikol.db"
+
+
+def test_csp_allows_no_inline_or_outside_scripts(client):
+    csp = client.get("/").headers["Content-Security-Policy"]
+    assert "script-src 'self';" in csp and "unsafe-inline' " not in csp.split("script-src")[1].split(";")[0]
+    assert "default-src 'self'" in csp
+
+
+def test_pages_use_built_css_not_the_cdn(client):
+    html = client.get("/").get_data(as_text=True)
+    assert "cdn.tailwindcss.com" not in html
+    assert "/static/tailwind.css" in html and "<script>" not in html
+    css = client.get("/static/tailwind.css")
+    assert css.status_code == 200 and b".bg-court-900" in css.data
+
+
+def test_health_check_skips_the_database(client, monkeypatch):
+    import app as appmod
+    monkeypatch.setattr(appmod.db, "engine", lambda: 1 / 0)
+    r = client.get("/healthz")
+    assert r.status_code == 200 and r.data == b"ok"
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="needs TEST_DATABASE_URL (Postgres)")
+def test_workers_starting_together_set_up_the_tables_once(db):
+    # Two gunicorn workers on a fresh database both create the tables; the advisory lock
+    # makes them take turns instead of failing with duplicate-table errors.
+    import threading
+    from sqlalchemy import create_engine
+    errors = []
+    def start():
+        try:
+            db._setup_schema(create_engine(db.pg_url(os.environ["TEST_DATABASE_URL"])))
+        except Exception as e:  # pragma: no cover - only on failure
+            errors.append(repr(e))
+    workers = [threading.Thread(target=start) for _ in range(6)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    assert errors == []

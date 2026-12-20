@@ -9,12 +9,13 @@ If this file and the vault disagree, ask Lloyd, then update both.
 
 ## Stack
 - Python 3, Flask (app factory in `app.py`), Jinja templates in `templates/`, static files in `static/`
-- Styling: Tailwind via CDN, mobile-first. Brand details live in `docs/KICKOFF.md`
-- Dark mode (2026-12-19): `darkMode: 'class'`. `ink`, `canvas` (page), `surface` (cards/inputs) and the whole `slate` scale are CSS variables in `static/app.css`, so most classes flip on their own; fixed brand/status colours get their dark partner in the same file. Use `bg-surface` for cards, not `bg-paper` (`paper` stays #F8F8F8 for text on navy). The toggle is in the header and remembered in localStorage. When the CDN is swapped for built CSS, copy the colour config from `base.html` into `tailwind.config.js`.
+- Styling: Tailwind v3, built into `static/tailwind.css` and committed (2026-12-20), so Render needs no Node. Config in `tailwind.config.js` (scans `templates/`, `static/app.js`, `*.py`). After adding classes that aren't used anywhere yet, run `npm install` once, then `npm run build:css`, and commit the new `static/tailwind.css`. Mobile-first. Brand details live in `docs/KICKOFF.md`
+- Dark mode (2026-12-19): `darkMode: 'class'`. `ink`, `canvas` (page), `surface` (cards/inputs) and the whole `slate` scale are CSS variables in `static/app.css`, so most classes flip on their own; fixed brand/status colours get their dark partner in the same file. Use `bg-surface` for cards, not `bg-paper` (`paper` stays #F8F8F8 for text on navy). The toggle is in the header and remembered in localStorage.
 - `static/app.js` (no framework): theme toggle, and in-place updates for pages with `data-swap-root` (admin event page). Links with `data-swap` and every POST form inside it are fetched and only `<main>` is swapped, with a View Transition fade. Without JS everything still works as plain links/forms.
-- Bracket layouts (2026-12-20): every bracket page has a **View** switch, "By round" or "Full bracket". By round (default under 768px wide): elimination rounds get round tabs and swipe one round at a time, with the next round peeking in and an edge fade; round robin rounds stack down the page, finished rounds folded; standings show #, Team, W-L, +/- with a tap for the rest. Full bracket (default on wider screens) is the original side-by-side layout. Both use the same match cards (no duplicate markup). The `<head>` script in `base.html` sets `html[data-bv]` before paint from `localStorage.bracketView` or the screen width; `static/app.css` does the layout; `static/app.js` (`bracketView`) handles the switch, tabs and hints. Without JavaScript the page shows Full bracket.
+- Bracket layouts (2026-12-20): every bracket page has a **View** switch, "By round" or "Full bracket". By round (default under 768px wide): elimination rounds get round tabs and swipe one round at a time, with the next round peeking in and an edge fade; round robin rounds stack down the page, finished rounds folded; standings show #, Team, W-L, +/- with a tap for the rest. Full bracket (default on wider screens) is the original side-by-side layout. Both use the same match cards (no duplicate markup). `static/theme.js` (loaded in `<head>` without defer, along with the dark-mode pick) sets `html[data-bv]` before paint from `localStorage.bracketView` or the screen width; `static/app.css` does the layout; `static/app.js` (`bracketView`) handles the switch, tabs and hints. Without JavaScript the page shows Full bracket.
 - Data layer: `db.py` (SQLAlchemy Core). SQLite locally, Postgres (Neon or Supabase) in production via `DATABASE_URL`
-- Hosting target: Render (gunicorn), database on Neon/Supabase free tier
+- Hosting (2026-12-20): Render free web service from `../render.yaml` (Blueprint: Singapore, `rootDir: tournament-flask`, gunicorn 2 workers, `PYTHON_VERSION`, health check `/healthz`, which never touches the database so Neon can sleep). Database: Neon free tier, project `weathered-snow-51654768`, Singapore. Secrets (`DATABASE_URL`, `SECRET_KEY`, `ADMIN_PASSWORD`) are `sync: false` and pasted into Render only.
+- `db.pg_url` rewrites `postgres://` / `postgresql://` to `postgresql+psycopg2://`: SQLAlchemy 2.1 reads a bare `postgresql://` as psycopg 3, which isn't installed. On Postgres, table setup runs under an advisory lock (`_setup_schema`) so two workers starting on an empty database don't collide.
 - Tests: pytest (`tests/`)
 
 ## Commands (Windows PowerShell)
@@ -28,6 +29,8 @@ flask --app app seed-demo --fresh   # same, after wiping the local pikol.db (ref
 flask --app app run --debug   # http://127.0.0.1:5000  (admin: /admin, password = ADMIN_PASSWORD)
 py -m pytest                  # run after EVERY change to db.py or business rules
 py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
+$env:TEST_DATABASE_URL="postgresql://..."; py -m pytest   # whole suite on a THROWAWAY Postgres (tables are dropped)
+npm install; npm run build:css   # rebuild static/tailwind.css after adding new Tailwind classes
 ```
 
 ## Business rules (do not break)
@@ -59,14 +62,14 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 - No real migrations: `create_all` won't change existing tables beyond `_ensure_columns` above. A `pikol.db` made before 2026-12-19 lacks `payment_note`, `organizer`, `organizer_contact`, `payment_mode`: delete it, or add the columns with `ALTER TABLE events ADD COLUMN ...` if it has data you want.
 
 ## App layout
-- `app.py`: app factory, public routes (`/`, `/e/<id>`, `/e/<id>/register/<div>`, `/e/<id>/bracket/<div>`, `/r/<ref>`, `/status`, `/qr/<id>`, `/privacy`), admin routes under `/admin` (bracket: `/admin/d/<div>/bracket`), `seed-demo` CLI command.
+- `app.py`: app factory, public routes (`/`, `/e/<id>`, `/e/<id>/register/<div>`, `/e/<id>/bracket/<div>`, `/r/<ref>`, `/status`, `/qr/<id>`, `/privacy`, `/healthz`), admin routes under `/admin` (bracket: `/admin/d/<div>/bracket`), `seed-demo` CLI command.
 - `validate.py` (2026-12-19): pure input checks shared by `forms.py` and `db.py`. `text()` drops control/invisible characters (a NUL byte breaks Postgres inserts) and extra spaces; `person_name` (1+ letter, max 100, no `< > { } [ ] \ | @ =`), `email`, `phone` (7 to 15 digits; stored without spaces, `+63 9xx` stored as `09xx`; `pretty_phone` / the `phone` filter show it as `0917 123 4567`), `ref_code`, bounded `to_int`. Every `<int:...>` route id is capped at the database maximum, so a huge id is a 404, not a 500. `tests/test_validation.py` throws bad input at every form.
 - `forms.py`: form checkers (`event_form`, `division_form`), `to_int`/`clean`, QR upload reading. `dates.py`: `date_block` for the event-card calendar. `brackets.sections()` groups matches for the bracket pages; `db.division_overview()` feeds the admin event page.
 - `contacts.py`: splits/joins the organizer contact lines and turns them into buttons (phone → tel:, email → mailto:, Facebook/Instagram/Messenger/TikTok/WhatsApp/Viber/X/YouTube links get the platform's look via `templates/_contacts.html`; only http(s) links become links). The new-event form also takes an optional payment QR.
 - `brackets.py`: bracket shapes, seeding, byes, match numbers and round names (pure Python, unit-tested).
 - Admin sessions (2026-12-20) carry `sec.admin_stamp(ADMIN_PASSWORD, SECRET_KEY)`, not `True`, so changing the password logs every admin out. Changing the status of a team that is in a bracket flashes a warning (`db.in_bracket`); the bracket keeps it.
 - `security.py`: CSRF token, in-memory rate limits (register 10/10 min per IP, login 5 wrong per 15 min), image checks, CSV escaping. Limits are per process.
-- Production mode = `DATABASE_URL` set and not SQLite. Then `create_app` refuses to start without a 32+ character `SECRET_KEY` and a 12+ character `ADMIN_PASSWORD`, and cookies are HTTPS-only by default. ProxyFix turns on with `BEHIND_PROXY=1` or when Render's `RENDER` variable is set. Every response gets a CSP (`object-src`, `base-uri`, `form-action`, `frame-ancestors`; tighten `script-src` once the Tailwind CDN is gone), Permissions-Policy, and HSTS when cookies are secure. 405 and 500 errors use `error.html` and never show the error.
+- Production mode = `DATABASE_URL` set and not SQLite. Then `create_app` refuses to start without a 32+ character `SECRET_KEY` and a 12+ character `ADMIN_PASSWORD`, and cookies are HTTPS-only by default. ProxyFix turns on with `BEHIND_PROXY=1` or when Render's `RENDER` variable is set. Every response gets a CSP (`CSP` in `app.py`: everything `'self'`, no inline scripts; inline styles allowed only for the fill-bar widths), Permissions-Policy, and HSTS when cookies are secure. 405 and 500 errors use `error.html` and never show the error.
 - `tests/test_fuzz.py` sends random junk to every route (logged in and out) and fails on any 500. `tests/test_hardening.py` covers the items above.
 - Admin event page (`/admin/e/<id>?div=<division id>&status=<status>`): header with a Settings button (event details + QR fold out), at-a-glance tiles, then division tabs (All, one per division, + Division). "All" lists each division on one line; a division tab shows that division's fill, Edit and Bracket. Status tabs and "+ Add team" sit under them. Fold-away panels use `data-panel` (CSS `:target` without JS, `.open` class with JS). Pending entries are highlighted amber on tiles, tabs and cards.
 - Organizer-added teams (2026-12-19): `POST /admin/e/<id>/registrations` calls `db.register(..., by_admin=True, paid=..., note=...)`. It skips the open/closed check and the per-contact pending limit, keeps the cap and the doubles partner rule, and can confirm the team straight away.
@@ -77,8 +80,8 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 - [x] Spam protection on the public form (honeypot field + limit pending entries per contact phone/email)
 - [x] Admin login: constant-time password compare, delay/lockout after failed attempts, Flask session with `SECRET_KEY`
 - [x] Longer, non-guessable reference codes (`PK-` + 8 chars, no look-alike letters)
-- [ ] Before launch: replace the Tailwind Play CDN with a built CSS file (the CDN is meant for development)
-- [ ] Before launch: write the real privacy notice wording (organizer name and contact) in `templates/privacy.html`
+- [x] Replace the Tailwind Play CDN with a built CSS file (2026-12-20)
+- [x] Privacy notice wording in `templates/privacy.html` (2026-12-20). The site contact comes from `PRIVACY_CONTACT_NAME` / `PRIVACY_CONTACT_EMAIL`; until they're set it points people to the event organizer. Bump `PRIVACY_UPDATED` in `app.py` when the wording changes.
 - [x] CSV export must neutralise spreadsheet formulas (prefix cells starting with = + - @ with a quote)
 - [x] Privacy notice + consent checkbox (Philippine Data Privacy Act)
 - [x] Validate and size-limit QR uploads (images only)
@@ -95,8 +98,8 @@ py -m pytest tests/test_db.py::test_expired_hold_frees_a_slot   # run one test
 1. ~~`db.py` changes~~ (done 2026-12-19)
 2. ~~Public pages (event, register, confirmation, status)~~ (MVP 2026-12-19)
 3. ~~Admin (login, confirm/reject/extend, events/divisions/caps, per-event QR upload, CSV)~~ (MVP 2026-12-19)
-4. Security checklist above (two launch items left)
-5. Render deployment config (gunicorn start command, env vars)
+4. ~~Security checklist above~~ (2026-12-20)
+5. ~~Render deployment config~~ (`render.yaml`, 2026-12-20). First deploy pending.
 6. ~~Brackets, optional per division: single elimination, double elimination (2026-12-19), round robin, double round robin, per-game scores (2026-12-20)~~
 7. Later: email the reference code to the team contact (needs a mail service; ask first)
 8. Stretch: league play (teams with a min/max player count, schedule, results, standings); per-event admins

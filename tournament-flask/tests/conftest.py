@@ -4,13 +4,25 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 
+# Set TEST_DATABASE_URL to a throwaway Postgres database to run every test against Postgres
+# (the database Render uses). Its tables are dropped before each test, so never point it at
+# real data. Without it, each test gets a fresh SQLite file.
+PG_URL = os.environ.get("TEST_DATABASE_URL")
+
+
 @pytest.fixture()
 def db(tmp_path, monkeypatch):
-    """Fresh, isolated SQLite database for every test."""
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
+    """Fresh, isolated database for every test."""
+    monkeypatch.setenv("DATABASE_URL", PG_URL or f"sqlite:///{tmp_path / 'test.db'}")
     import db as dbmod
     dbmod._engine = None
+    if PG_URL:
+        dbmod.meta.drop_all(dbmod.engine())
+        dbmod.engine().dispose()
+        dbmod._engine = None
     yield dbmod
+    if dbmod._engine is not None:
+        dbmod._engine.dispose()
     dbmod._engine = None
 
 
@@ -28,6 +40,11 @@ def app(db, monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "test-secret")
     monkeypatch.setenv("ADMIN_PASSWORD", "letmein")
     import app as appmod
+    if PG_URL:
+        # Postgres counts as production: skip the long-secrets check and HTTPS-only cookies,
+        # which the test client can't send back.
+        monkeypatch.setattr(appmod, "_check_production_secrets", lambda: None)
+        monkeypatch.setenv("SESSION_COOKIE_SECURE", "0")
     for lim in (appmod.register_limiter, appmod.lookup_limiter, appmod.login_limiter):
         lim.hits.clear()
     monkeypatch.setattr(appmod.time, "sleep", lambda s: None)

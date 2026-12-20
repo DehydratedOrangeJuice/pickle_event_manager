@@ -1,0 +1,24 @@
+# Render Blueprint: creates the web service for Pikol Bacolod Events.
+# In Render: New > Blueprint > pick this repo. Render then asks for the three
+# secrets below (sync: false). Paste them there, never into this file or git.
+services:
+  - type: web
+    name: pikol-events
+    runtime: python
+    plan: free
+    region: singapore          # next to the Neon database (aws-ap-southeast-1); can't be changed later
+    rootDir: tournament-flask
+    buildCommand: pip install -r requirements.txt
+    # Two workers fit the free plan's 512 MB. Rate limits are kept per worker (security.py).
+    startCommand: gunicorn "app:create_app()" --workers 2 --bind 0.0.0.0:$PORT --timeout 60 --access-logfile -
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit  # every merge to main redeploys
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: DATABASE_URL     # Neon connection string (postgresql://...?sslmode=require)
+        sync: false
+      - key: SECRET_KEY       # 32+ random characters: py -c "import secrets; print(secrets.token_hex(32))"
+        sync: false
+      - key: ADMIN_PASSWORD   # 12+ characters
+        sync: false

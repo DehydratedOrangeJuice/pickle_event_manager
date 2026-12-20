@@ -86,18 +86,44 @@ matches = Table("matches", meta,
 assets = Table("assets", meta,
     Column("name", String(50), primary_key=True), Column("data", LargeBinary))
 
+def pg_url(url):
+    """Point a Postgres URL at the psycopg2 driver in requirements.txt. Neon and Render hand out
+    postgresql:// (or the older postgres://), and SQLAlchemy 2.1 reads a bare postgresql:// as the
+    newer psycopg 3 driver, which isn't installed. Other URLs (SQLite) are returned unchanged."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg2://" + url[len(prefix):]
+    return url
+
 _engine = None
 def engine():
     global _engine
     if _engine is None:
         url = secret("DATABASE_URL", "sqlite:///pikol.db")
-        if url.startswith("postgres://"):
-            url = url.replace("postgres://", "postgresql://", 1)
-        _engine = create_engine(url, pool_pre_ping=True)
-        meta.create_all(_engine)
-        _ensure_columns(_engine)
-        _ensure_indexes(_engine)
+        eng = create_engine(pg_url(url), pool_pre_ping=True, pool_recycle=300)
+        _setup_schema(eng)
+        _engine = eng
     return _engine
+
+SCHEMA_LOCK = 72417  # any fixed number; names the Postgres advisory lock below
+
+def _setup_schema(eng):
+    """Create missing tables, columns and indexes. On Postgres the gunicorn workers take turns
+    (an advisory lock), so two workers starting on an empty database can't both create a table."""
+    if eng.dialect.name != "postgresql":
+        meta.create_all(eng)
+        _ensure_columns(eng)
+        _ensure_indexes(eng)
+        return
+    with eng.connect() as lock:
+        lock.execute(text("SELECT pg_advisory_lock(:k)"), {"k": SCHEMA_LOCK})
+        try:
+            meta.create_all(eng)
+            _ensure_columns(eng)
+            _ensure_indexes(eng)
+        finally:
+            lock.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": SCHEMA_LOCK})
+            lock.commit()
 
 def _ensure_columns(eng):
     """create_all skips tables that already exist, so add any nullable column a newer version
@@ -296,8 +322,9 @@ def register(event_id, division_id, p1_name, contact_email, contact_phone, p2_na
         return ref, None
 
 def get_by_ref(ref):
-    ref = (ref or "").strip().upper()
-    if not ref or len(ref) > 20:
+    # Only a well-formed code reaches the query: Postgres refuses a NUL byte in a string.
+    ref = validate.ref_code(ref)
+    if not ref:
         return None
     with engine().begin() as c:
         _expire(c)

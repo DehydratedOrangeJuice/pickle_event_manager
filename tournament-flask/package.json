@@ -1,0 +1,12 @@
+{
+  "name": "pikol-events-css",
+  "private": true,
+  "description": "Builds static/tailwind.css. Only needed after changing classes in templates.",
+  "scripts": {
+    "build:css": "tailwindcss -c tailwind.config.js -i static/src/tailwind.css -o static/tailwind.css --minify",
+    "watch:css": "tailwindcss -c tailwind.config.js -i static/src/tailwind.css -o static/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.19"
+  }
+}

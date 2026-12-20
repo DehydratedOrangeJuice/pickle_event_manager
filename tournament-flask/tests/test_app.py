@@ -457,3 +457,22 @@ def test_demo_data_covers_every_bracket_state(client, db):
     for state in ("Ready</span>", "Ongoing</span>", "Finished</span>"):
         assert state in pages
     assert "@example.com" in pages and "Facebook" in client.get("/e/1").get_data(as_text=True)
+
+
+def test_privacy_notice_without_a_contact_points_to_the_organizer(client):
+    html = client.get("/privacy").get_data(as_text=True)
+    assert "Contact the organizer listed on the event page" in html
+    assert "National Privacy Commission" in html and "mailto:" not in html
+
+
+def test_privacy_notice_shows_the_contact_from_the_environment(client, monkeypatch):
+    monkeypatch.setenv("PRIVACY_CONTACT_NAME", "Juan Dela Cruz")
+    monkeypatch.setenv("PRIVACY_CONTACT_EMAIL", "privacy@example.com")
+    html = client.get("/privacy").get_data(as_text=True)
+    assert "Juan Dela Cruz" in html and 'href="mailto:privacy@example.com"' in html
+
+
+def test_privacy_notice_ignores_a_bad_contact_email(client, monkeypatch):
+    monkeypatch.setenv("PRIVACY_CONTACT_EMAIL", "not an email<script>")
+    html = client.get("/privacy").get_data(as_text=True)
+    assert "mailto:" not in html and "<script>" not in html.split("<main")[1]

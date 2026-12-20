@@ -14,4 +14,4 @@ Quick start (PowerShell):
 
 Organizer pages are at http://127.0.0.1:5000/admin (password = ADMIN_PASSWORD in .env).
 
-Production start command (Render): `gunicorn "app:create_app()"`
+Production: Render Blueprint in `../render.yaml` (gunicorn, Singapore, health check `/healthz`) with a Neon Postgres database.
