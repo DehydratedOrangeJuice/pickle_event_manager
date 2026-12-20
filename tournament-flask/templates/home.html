@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import date_tile with context %}
+{% from "league/_switch.html" import section_switch with context %}
 {% block content %}
+{% if has_league %}{{ section_switch(extra='mb-4') }}{% endif %}
 <section class="mb-6 rounded-2xl bg-gradient-to-br from-court-800 to-court-600 p-6 text-paper shadow">
   <h1 class="text-2xl font-extrabold tracking-tight sm:text-3xl">Pickleball events near you</h1>
   <p class="mt-1 text-court-100">Pick an event, register your team, then pay with the QR to lock in your slot.</p>

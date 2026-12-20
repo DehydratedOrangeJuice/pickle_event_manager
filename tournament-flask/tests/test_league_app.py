@@ -39,6 +39,7 @@ def test_hidden_league_is_404_and_no_header_link(client, db):
     hid = db.add_league("Secret")
     assert client.get(f"/league/{hid}").status_code == 404
     assert b">League<" not in client.get("/").data
+    assert b'aria-label="Sections"' not in client.get("/").data  # no Events/Leagues switch yet
     assert client.get("/league").status_code == 200
 
 
@@ -46,6 +47,9 @@ def test_league_list_redirects_to_the_only_league(client, lid):
     r = client.get("/league")
     assert r.status_code == 302 and r.headers["Location"].endswith(f"/league/{lid}")
     assert b">League<" in client.get("/").data
+    home = client.get("/").data.decode()
+    assert 'aria-label="Sections"' in home and 'href="/league"' in home
+    assert 'aria-label="Sections"' in client.get(f"/league/{lid}").get_data(as_text=True)
 
 
 def test_public_pages_before_season(client, lid):
