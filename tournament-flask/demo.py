@@ -1,9 +1,11 @@
-"""Sample data for local previews: `flask --app app seed-demo [--fresh]`.
+"""Sample data for local previews (`flask --app app seed-demo [--fresh]`) and for the public
+demo site (DEMO_MODE=1, see ensure_fresh below).
 
 Every name, email and number here is made up (@example.com, 0917 000 xxxx), and the
 social links use obviously fake 'example' handles. Never run against a real database.
 """
 import random
+from datetime import datetime, timedelta
 
 import brackets as bk
 import db
@@ -134,3 +136,50 @@ def seed():
 
     out.append(f"{counter[0]} teams. Admin: http://127.0.0.1:5000/admin")
     return out
+
+
+# ------------------------------------------------------------------ demo site (DEMO_MODE=1)
+MARKER = "demo:seeded_at"   # asset that says "this database holds demo data", with the seed time
+DEFAULT_RESET_HOURS = 24
+
+
+def reset_hours():
+    """DEMO_RESET_HOURS from the environment (1 to 720), else 24. 0 turns the daily reset off."""
+    try:
+        h = int(db.secret("DEMO_RESET_HOURS", DEFAULT_RESET_HOURS))
+    except ValueError:
+        return DEFAULT_RESET_HOURS
+    return h if 0 <= h <= 720 else DEFAULT_RESET_HOURS
+
+
+def seeded_at():
+    raw = db.get_asset(MARKER)
+    try:
+        return datetime.fromisoformat(raw.decode()) if raw else None
+    except ValueError:
+        return None
+
+
+def ensure_fresh():
+    """Fill an empty demo database with sample data, and start it over once the data is older
+    than reset_hours(). Returns "seeded", "reset" or None (nothing to do).
+
+    Safety: it only ever wipes a database that carries the demo marker. A database with events
+    but no marker is real data (DEMO_MODE switched on by mistake), so it refuses to start."""
+    with db.demo_lock():   # the other gunicorn worker waits here, then sees fresh data
+        when = seeded_at()
+        if when is None:
+            if db.count_events():
+                raise RuntimeError("Not starting: DEMO_MODE is on but this database has events "
+                                   "that are not demo data. Point DATABASE_URL at the demo database.")
+            action = "seeded"
+        else:
+            hours = reset_hours()
+            if not hours or db.now() - when < timedelta(hours=hours):
+                return None
+            db.wipe_all()
+            action = "reset"
+        # Marker first: if seeding fails halfway, the next reset still knows it may wipe.
+        db.save_asset(MARKER, db.now().isoformat().encode())
+        seed()
+        return action
