@@ -1,6 +1,6 @@
-# Render Blueprint: creates the web service for Pikol Bacolod Events.
-# In Render: New > Blueprint > pick this repo. Render then asks for the three
-# secrets below (sync: false). Paste them there, never into this file or git.
+# Render Blueprint: the live site (pikol-events) and the demo site (pikol-demo).
+# In Render: New > Blueprint > pick this repo (or Blueprints > Sync after a change). Render asks
+# for each service's secrets (sync: false). Paste them there, never into this file or git.
 services:
   - type: web
     name: pikol-events
@@ -26,4 +26,39 @@ services:
       - key: SECRET_KEY       # 32+ random characters: py -c "import secrets; print(secrets.token_hex(32))"
         sync: false
       - key: ADMIN_PASSWORD   # 12+ characters
+        sync: false
+
+  # Public demo site with sample data (DEMO_MODE=1). Its own free Neon project, so fake teams
+  # never mix with real ones and it doesn't use the live database's free compute hours.
+  # The app fills an empty database with sample events, shows a "Demo site" banner, hides
+  # from search engines, and starts the data over once it is a day old (DEMO_RESET_HOURS).
+  # It refuses to start if DATABASE_URL points at a database with real events.
+  # Free hours: Render's 750 free hours a month are shared by both services, but a service
+  # only uses them while awake (it sleeps after 15 idle minutes), and the demo never wakes itself.
+  - type: web
+    name: pikol-demo
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: tournament-flask
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn "app:create_app()" --workers 2 --bind 0.0.0.0:$PORT --timeout 60 --access-logfile -
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: DEMO_MODE
+        value: "1"
+      - key: DEMO_RESET_HOURS
+        value: "24"
+      - key: PRIVACY_CONTACT_NAME
+        value: Pikol Bacolod
+      - key: PRIVACY_CONTACT_EMAIL
+        value: pikolbacolod@proton.me
+      - key: DATABASE_URL     # the pikol-demo Neon project's string, NEVER the live one
+        sync: false
+      - key: SECRET_KEY       # a new 32+ character value, not the live site's
+        sync: false
+      - key: ADMIN_PASSWORD   # 12+ characters; a different one from the live site
         sync: false

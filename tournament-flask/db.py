@@ -153,6 +153,35 @@ def reset_local():
     meta.drop_all(eng)
     meta.create_all(eng)
 
+DEMO_LOCK = 72418  # names the advisory lock that lets one worker at a time reset the demo
+
+def wipe_all():
+    """Delete every row in every table (the demo site's daily reset). Callers must check
+    first that the database holds only demo data: see demo.ensure_fresh."""
+    with engine().begin() as c:
+        for table in reversed(meta.sorted_tables):
+            c.execute(delete(table))
+
+class demo_lock:
+    """Postgres: one gunicorn worker at a time may check or reset the demo data. SQLite: no-op."""
+    def __enter__(self):
+        eng = engine()
+        self.conn = None
+        if eng.dialect.name == "postgresql":
+            self.conn = eng.connect()
+            self.conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": DEMO_LOCK})
+        return self
+
+    def __exit__(self, *exc):
+        if self.conn is not None:
+            self.conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": DEMO_LOCK})
+            self.conn.commit()
+            self.conn.close()
+
+def count_events():
+    with engine().connect() as c:
+        return c.execute(select(func.count()).select_from(events)).scalar()
+
 def _row(conn, table, row_id):
     """One row of `table` by primary key as a dict, or None."""
     r = conn.execute(select(table).where(table.c.id == row_id)).mappings().first()

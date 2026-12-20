@@ -64,6 +64,12 @@ PRIVACY_UPDATED = "December 20, 2026"  # change when the privacy notice wording 
 
 MIN_ADMIN_PASSWORD = 12  # enforced in production only
 
+DEMO_CHECK_SECONDS = 600  # demo site: how often a worker checks whether the daily reset is due
+
+
+def _demo_mode():
+    return db.secret("DEMO_MODE", "0") == "1"
+
 
 def _is_production():
     """True when the app runs on a real (non-SQLite) database, i.e. on Render."""
@@ -112,11 +118,40 @@ def create_app(test_config=None):
     if db.secret("BEHIND_PROXY", "0") == "1" or db.secret("RENDER"):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
+    app.config["DEMO_MODE"] = _demo_mode()
+    if app.config["DEMO_MODE"]:
+        _start_demo(app)
+
     _register_helpers(app)
     _register_public_routes(app)
     _register_admin_routes(app)
     _register_cli(app)
     return app
+
+
+def _start_demo(app):
+    """Demo site: sample data on an empty database, started over once it is a day old.
+    The reset runs inside the app (on start-up, then checked every DEMO_CHECK_SECONDS while
+    visitors are around), so no paid cron job is needed and nothing wakes the site up."""
+    import demo
+    action = demo.ensure_fresh()
+    if action:
+        app.logger.warning("Demo data %s.", action)
+    next_check = [time.monotonic() + DEMO_CHECK_SECONDS]
+
+    @app.before_request
+    def _demo_reset():
+        if time.monotonic() < next_check[0] or request.path in ("/healthz",) or \
+                request.path.startswith("/static/"):
+            return
+        next_check[0] = time.monotonic() + DEMO_CHECK_SECONDS
+        try:
+            done = demo.ensure_fresh()
+        except Exception:  # a failed reset must not take the demo down; the old data stays
+            app.logger.exception("Demo reset failed.")
+            return
+        if done:
+            app.logger.warning("Demo data %s.", done)
 
 
 def _register_cli(app):
@@ -136,6 +171,13 @@ def _register_cli(app):
 
 
 # ------------------------------------------------------------------ helpers
+def _demo_reset_hours(app):
+    if not app.config["DEMO_MODE"]:
+        return 0
+    import demo
+    return demo.reset_hours()
+
+
 def _register_helpers(app):
     @app.before_request
     def _csrf():
@@ -155,6 +197,8 @@ def _register_helpers(app):
             resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         if request.path.startswith("/admin") or request.path.startswith("/r/"):
             resp.headers["Cache-Control"] = "no-store"
+        if app.config["DEMO_MODE"]:  # keep the fake events out of search results
+            resp.headers["X-Robots-Tag"] = "noindex, nofollow"
         return resp
 
     @app.context_processor
@@ -162,7 +206,8 @@ def _register_helpers(app):
         return {"csrf_token": sec.csrf_token, "is_admin": _is_admin(),
                 "payment_labels": PAYMENT_LABELS, "bracket_labels": bk.FORMATS,
                 "max_games": bk.MAX_GAMES, "tiebreakers": bk.TIEBREAKERS,
-                "tab_label": bk.tab_label}
+                "tab_label": bk.tab_label, "demo_mode": app.config["DEMO_MODE"],
+                "demo_reset_hours": _demo_reset_hours(app)}
 
     @app.template_filter("manila")
     def _manila(dt, fmt="%b %d, %Y %I:%M %p"):
