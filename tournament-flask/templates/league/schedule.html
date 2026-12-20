@@ -18,7 +18,7 @@
 <section id="week-{{ w }}" class="scroll-mt-4 mt-6">
   <details {{ 'open' if not done or w == ov.week }} class="group">
     <summary class="flex items-center justify-between gap-2 rounded-xl px-1 py-1">
-      <h2 class="text-lg font-extrabold tracking-tight">{{ 'Week 8 · Playoffs' if w == lg.PLAYOFF_WEEK else 'Week ' ~ w }}{% if d %} <span class="text-sm font-semibold text-slate-500">· {{ d.strftime('%a, %b %-d') }}</span>{% endif %}</h2>
+      <h2 class="text-lg font-extrabold tracking-tight">{{ 'Week 8 · Playoffs' if w == lg.PLAYOFF_WEEK else 'Week ' ~ w }}{% if d %} <span class="text-sm font-semibold text-slate-500">· {{ d | day }}</span>{% endif %}</h2>
       <span class="text-xs font-semibold text-slate-500">{% if done %}Played{% elif w == ov.week %}This week{% endif %} <span class="inline-block group-open:rotate-180">▾</span></span>
     </summary>
     {% if w in ov.weeks %}

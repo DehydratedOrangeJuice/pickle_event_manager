@@ -31,6 +31,15 @@ def week_date(lgr, week):
     return start + timedelta(days=7 * (week - 1))
 
 
+def day(d, weekday=True, year=False):
+    """'Fri, Jan 8' (and ', 2027'); strftime's %-d doesn't work on Windows."""
+    if not d:
+        return ""
+    out = f"{d:%a, }" if weekday else ""
+    out += f"{d:%b} {d.day}"
+    return out + (f", {d.year}" if year else "")
+
+
 def current_week(ov):
     """The week to show first: the first week with a tie still to play, else the last."""
     for week in sorted(ov["weeks"]):
@@ -76,6 +85,8 @@ def _has_public_league():
 
 
 def register(app, admin_required, register_limiter):
+    app.add_template_filter(day, "day")
+
     @app.context_processor
     def _league_globals():
         return {"has_league": _has_public_league(), "team_colour": team_colour, "initials": initials, "week_date": week_date,
@@ -131,7 +142,7 @@ def register(app, admin_required, register_limiter):
     @app.get("/league/logo/<int:team_id>")
     def league_logo(team_id):
         t = db.get_league_team(team_id)
-        data = db.get_team_logo(team_id) if t and t["status"] == "confirmed" else None
+        data = db.get_team_logo(team_id) if t and (t["status"] == "confirmed" or _is_admin()) else None
         mime = sec.image_type(data)
         if not mime:
             abort(404, "No logo.")

@@ -168,6 +168,7 @@ def test_fewest_allowed_then_decider_then_team_number():
     rows = lg.standings([1, 2, 3, 4], ties, decider_order=[2, 1])
     assert [r["team"] for r in rows][:2] == [2, 1]
     assert rows[0]["tiebreak"] == lg.TIEBREAKERS[5]
+    assert lg.needs_decider(rows) == [[3, 4]]
 
 
 def test_three_way_head_to_head_reapplies_inside_subgroup():

@@ -120,6 +120,7 @@ def league_form(f):
                                                      if hasattr(f, "getlist")
                                                      else [f.get("organizer_contact", "")])) or None,
         "is_public": 1 if f.get("is_public") else 0,
+        "is_open": 1 if f.get("is_open") else 0,
     }
     if not validate.has_letter_or_digit(vals["name"]):
         return None, "Give the league a name."

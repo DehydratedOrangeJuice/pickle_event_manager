@@ -24,7 +24,7 @@ Pikol Event Manager runs local pickleball events. An organizer creates an event 
 
 1. **Team contact:** each registration has one contact person with a separate email and phone number. The other players give names only. The reference code is shown on screen; emailing it is a later feature that needs a mail service.
 2. **Payment:** each event names its organizer and organizer contact, and picks a payment mode: **bank transfer** (the event's own QR plus account details) or **in person** (no QR). There is no site-wide QR, because events can be run by different people (changed 2026-12-19).
-3. **After registration:** brackets, in this order: single elimination, double elimination, round robin, double round robin (all built by 2026-12-20, with per-game scores). League play is a stretch goal.
+3. **After registration:** brackets, in this order: single elimination, double elimination, round robin, double round robin (all built by 2026-12-20, with per-game scores). League play (the Pikol League: 8 teams, 8 weeks, public team sign-up with rosters) was built 2026-12-20 as a separate section; see `eventmanager_md_vault/Features/League play.md`.
 4. **Hold:** a pending entry holds its slot for **24 hours** by default (per-event setting), then expires.
 5. **Admins:** one shared admin login for now. Per-event admins may come later.
-6. **Team size:** divisions are singles (1 player) or doubles (2 players). Min/max team sizes are added when league play is built.
+6. **Team size:** divisions are singles (1 player) or doubles (2 players). League teams have rosters of 6 to 10 players (at least 3 men and 3 women), set per league.

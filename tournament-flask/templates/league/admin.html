@@ -13,7 +13,7 @@
 <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
   <div>
     <h1 class="text-2xl font-extrabold tracking-tight">{{ lgr.name }}</h1>
-    <p class="text-sm text-slate-600">{{ 'Public' if lgr.is_public else 'Hidden from the public site' }} · Team sign-up {{ 'open' if lgr.is_open else 'closed' }}{% if lgr.start_date %} · Week 1 {{ week_date(lgr, 1).strftime('%b %-d, %Y') }}{% endif %}</p>
+    <p class="text-sm text-slate-600">{{ 'Public' if lgr.is_public else 'Hidden from the public site' }} · Team sign-up {{ 'open' if lgr.is_open else 'closed' }}{% if lgr.start_date %} · Week 1 {{ week_date(lgr, 1) | day(weekday=False, year=True) }}{% endif %}</p>
   </div>
   <div class="flex flex-wrap gap-2">
     <a href="{{ url_for('league_home', league_id=lgr.id) }}" class="{{ btn_cls('secondary') }}" target="_blank">Public page</a>
@@ -83,7 +83,7 @@
         {% for p in t.problems %}<span class="rounded-full bg-red-100 px-2 py-0.5 text-red-800">{{ p }}</span>{% endfor %}
       </div>
     </div>
-    <div class="flex flex-wrap gap-2">
+    <div class="flex basis-full flex-wrap gap-2 sm:basis-auto">
       {% if t.status == 'pending' %}
       <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="status"><button name="status" value="confirmed" class="{{ btn_cls('primary', 'sm') }}">Approve</button></form>
       <form method="post" action="{{ url_for('admin_league_team', league_id=lgr.id, team_id=t.id) }}">{{ csrf() }}<input type="hidden" name="action" value="status"><button name="status" value="rejected" class="{{ btn_cls('danger', 'sm') }}">Reject</button></form>
@@ -226,7 +226,7 @@
   {% endfor %}
 </nav>
 {% set d = week_date(lgr, week) %}
-<h2 class="mt-4 text-lg font-extrabold">{{ 'Week 8 · Playoffs' if week == lg.PLAYOFF_WEEK else 'Week ' ~ week }}{% if d %} <span class="text-sm font-semibold text-slate-500">· {{ d.strftime('%a, %b %-d') }}</span>{% endif %}</h2>
+<h2 class="mt-4 text-lg font-extrabold">{{ 'Week 8 · Playoffs' if week == lg.PLAYOFF_WEEK else 'Week ' ~ week }}{% if d %} <span class="text-sm font-semibold text-slate-500">· {{ d | day }}</span>{% endif %}</h2>
 {% if week not in ov.weeks %}
   <p class="mt-2 {{ card_cls() }} text-sm text-slate-600">{% if week == lg.PLAYOFF_WEEK %}The playoffs are set from the standings once every regular-season tie has its four scores. Use <a class="underline" href="{{ url_for('admin_league', league_id=lgr.id, tab='standings') }}">Standings</a>.{% else %}Nothing scheduled.{% endif %}</p>
 {% else %}
@@ -269,7 +269,7 @@
     </label>
     {% endif %}
     {% set lu = lineups.get(t.id, {}) %}
-    <details class="mt-3 rounded-xl bg-slate-50 px-3 py-2" {{ 'open' if lu }}>
+    <details class="mt-3 rounded-xl bg-slate-50 px-3 py-2">
       <summary class="text-sm font-semibold text-court-700">Lineups {{ '(recorded)' if lu else '(optional)' }}</summary>
       <input type="hidden" name="has_lineup" value="1">
       {% for g in lg.GAMES %}
@@ -339,9 +339,9 @@
     {{ csrf() }}
     {% for group in ov.needs_decider %}
     <div class="flex flex-wrap items-center gap-2 text-sm">
-      {% for _ in group %}
+      {% for want in group %}
       <select name="winner" aria-label="Place {{ loop.index }}" class="{{ small_input }} w-auto">
-        {% for tid in group %}<option value="{{ tid }}" {{ 'selected' if loop.index == loop.index }}>{{ ov.teams[tid].name }}</option>{% endfor %}
+        {% for tid in group %}<option value="{{ tid }}" {{ 'selected' if tid == want }}>{{ ov.teams[tid].name }}</option>{% endfor %}
       </select>{% if not loop.last %}<span>then</span>{% endif %}
       {% endfor %}
     </div>
@@ -361,7 +361,7 @@
   <form method="post" action="{{ url_for('admin_league_playoffs', league_id=lgr.id) }}" class="flex flex-wrap items-center justify-between gap-3">
     {{ csrf() }}
     <p class="text-sm">Week 8 playoffs: 1 v 4, 2 v 3, 5 v 8, 6 v 7 from these standings. {% if ov.regular_done < ov.regular_total or not ov.regular_total %}Available once all {{ ov.regular_total or 56 }} ties are scored ({{ ov.regular_done }} so far).{% endif %}</p>
-    <button class="{{ btn_cls() }}" {{ 'disabled' if not ov.regular_total or ov.regular_done < ov.regular_total }}>Set playoffs</button>
+    <button class="{{ btn_cls() }} disabled:cursor-not-allowed disabled:opacity-50" {{ 'disabled' if not ov.regular_total or ov.regular_done < ov.regular_total }}>Set playoffs</button>
   </form>
   {% endif %}
 </section>

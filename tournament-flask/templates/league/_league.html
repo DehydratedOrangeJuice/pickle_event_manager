@@ -18,7 +18,7 @@
     {% if ov and ov.weeks %}
       {% set d = week_date(lgr, week) %}
       <p class="mt-2 text-sm font-medium text-court-100">
-        {% if week == lg.PLAYOFF_WEEK %}Week 8 · Playoffs{% else %}Week {{ week }} of {{ lg.PLAYOFF_WEEK }}{% endif %}{% if d %} · {{ d.strftime('%a, %b %-d') }}{% endif %}{% if lgr.venue %} · {{ lgr.venue }}{% endif %}
+        {% if week == lg.PLAYOFF_WEEK %}Week 8 · Playoffs{% else %}Week {{ week }} of {{ lg.PLAYOFF_WEEK }}{% endif %}{% if d %} · {{ d | day }}{% endif %}{% if lgr.venue %} · {{ lgr.venue }}{% endif %}
       </p>
       <ol class="mt-4 grid grid-cols-8 gap-1.5" aria-label="Season progress">
         {% for w in range(1, lg.PLAYOFF_WEEK + 1) %}
@@ -29,7 +29,7 @@
       <div class="mt-1.5 flex justify-between text-[11px] font-semibold uppercase tracking-wide text-court-100/80"><span>Week 1</span><span>Playoffs</span></div>
     {% else %}
       <p class="mt-2 text-sm font-medium text-court-100">
-        {% if lgr.start_date %}Starts {{ week_date(lgr, 1).strftime('%a, %b %-d, %Y') }}{% else %}Start date to follow{% endif %}{% if lgr.venue %} · {{ lgr.venue }}{% endif %}
+        {% if lgr.start_date %}Starts {{ week_date(lgr, 1) | day(year=True) }}{% else %}Start date to follow{% endif %}{% if lgr.venue %} · {{ lgr.venue }}{% endif %}
       </p>
     {% endif %}
   </div>

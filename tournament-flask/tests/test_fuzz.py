@@ -7,12 +7,16 @@ JUNK = ["", "0", "-1", "1", "2", "3", "99999999999999999999", "abc", "\x00", "<s
         "1.5", " 3 ", "１２", "é漢字", "+63 917 123 4567", "a@b.co", "confirmed", "pending", "rejected",
         "extend", "clear", "score", "bank_transfer", "in_person", "single_elim", "double_elim", "round_robin",
         "double_round_robin", "11", "12-10",
-        "doubles", "singles"]
+        "doubles", "singles", "M", "F", "2027-01-08", "withdrawn", "add_player", "remove_player",
+        "edit", "delete", "logo", "status", "teams", "scores", "standings", "13", "8"]
 FIELDS = ["name", "event_date", "venue", "hold_hours", "organizer", "organizer_contact", "payment_mode",
           "payment_note", "is_open", "cap", "fee", "format", "division_id", "p1_name", "p2_name",
           "contact_email", "contact_phone", "paid", "note", "action", "hours", "event_id", "div_filter",
           "status_filter", "winner", "score", "g1_1", "g1_2", "g2_1", "g2_2", "g3_1", "g3_2", "shuffle", "confirm", "remove", "consent", "ref", "seed_1",
-          "password"]
+          "password", "team_name", "contact_name", "player_name_1", "player_gender_1", "player_name_2",
+          "player_gender_2", "wd_a", "wd_b", "md_a", "xa_b", "decider", "has_lineup", "lu_wd_a_1",
+          "lu_xa_b_2", "team_id", "week", "points", "deduction_id", "player_id", "gender", "start_date",
+          "roster_min", "roster_max", "min_men", "min_women", "is_public", "prizes", "fee_note"]
 IDS = ["1", "2", "3", "5", "50", "0", "2147483647"]
 
 
@@ -46,6 +50,6 @@ def test_random_requests_never_crash(app, db, as_admin):
             data["csrf_token"] = tok
             resp = client.post(url, data=data)
         else:
-            qs = {k: rnd.choice(JUNK) for k in rnd.sample(["div", "status", "next"], 2)}
+            qs = {k: rnd.choice(JUNK) for k in rnd.sample(["div", "status", "next", "tab", "week"], 3)}
             resp = client.get(url, query_string=qs)
         assert resp.status_code < 500, (url, resp.status_code)

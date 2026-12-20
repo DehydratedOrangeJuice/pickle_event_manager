@@ -282,10 +282,11 @@ def standings(teams, ties, deductions=None, decider_order=None):
 
 
 def needs_decider(rows):
-    """Groups of team ids (from `standings`) level on every tiebreaker but the deciding game."""
+    """Groups of team ids (from `standings`) level on every tiebreaker, with no deciding game
+    recorded between them yet."""
     groups, cur = [], [rows[0]["team"]] if rows else []
     for up, down in zip(rows, rows[1:]):
-        if up["points"] == down["points"] and up["tiebreak"] in (None, TIEBREAKERS[5]):
+        if up["points"] == down["points"] and up["tiebreak"] is None:
             cur.append(down["team"])
         else:
             if len(cur) > 1:

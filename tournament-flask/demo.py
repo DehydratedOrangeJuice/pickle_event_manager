@@ -198,7 +198,8 @@ def seed_league(rnd, names, weeks_played=3, game_night=None):
     teams = db.league_teams_of(lid)
     for t in teams:
         strength[t["id"]] = rnd.random()
-        db.set_league_team(t["id"], t["name"], paid1=True, paid2=rnd.random() < 0.5)
+        db.set_league_team(t["id"], t["name"], t["contact_name"], t["contact_email"],
+                           t["contact_phone"], paid1=True, paid2=rnd.random() < 0.5)
     db.make_league_schedule(lid, shuffle=True)
     roster = {t["id"]: t["players"] for t in teams}
     for tie in db.league_overview(lid)["ties"]:
@@ -249,11 +250,11 @@ def ensure_fresh():
     than reset_hours(). Returns "seeded", "reset" or None (nothing to do).
 
     Safety: it only ever wipes a database that carries the demo marker. A database with events
-    but no marker is real data (DEMO_MODE switched on by mistake), so it refuses to start."""
+    or leagues but no marker is real data (DEMO_MODE switched on by mistake), so it refuses to start."""
     with db.demo_lock():   # the other gunicorn worker waits here, then sees fresh data
         when = seeded_at()
         if when is None:
-            if db.count_events():
+            if db.count_events() or db.list_leagues():
                 raise RuntimeError("Not starting: DEMO_MODE is on but this database has events "
                                    "that are not demo data. Point DATABASE_URL at the demo database.")
             action = "seeded"
